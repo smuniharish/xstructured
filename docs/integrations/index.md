@@ -6,9 +6,9 @@ optional extras.
 
 | Attach mode | Use it for | Extra |
 | --- | --- | --- |
-| `with_xstructured_output(runnable, schema)` | Chat models, chains, and any Runnable; repair and structured streaming | none |
-| `XStructuredMiddleware(schema)` | `create_agent` and `create_deep_agent` agents | `agents` |
-| `XStructuredOutputParser(schema)` | The last step of a `prompt \| model \| parser` chain | none |
+| `with_xstructured_output(RunnableRequest(...))` | Chat models, chains, and any Runnable; repair and structured streaming | none |
+| `XStructuredMiddleware(MiddlewareRequest(...))` | `create_agent` and `create_deep_agent` agents | `agents` |
+| `XStructuredOutputParser(OutputParserRequest(...))` | The last step of a `prompt \| model \| parser` chain | none |
 
 <div class="grid cards" markdown>
 

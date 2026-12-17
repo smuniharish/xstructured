@@ -15,7 +15,12 @@ from langchain_core.messages import HumanMessage
 from pydantic import BaseModel
 
 from _shared import banner, chat_model
-from xstructured import StreamEventKind, with_xstructured_output
+from xstructured import (
+    ParserRequest,
+    RunnableRequest,
+    StreamEventKind,
+    with_xstructured_output,
+)
 
 SCRIPTED_REPLY = (
     "The deployment finished and all health checks are green. "
@@ -36,7 +41,11 @@ async def main() -> None:
     banner("Streaming UI events")
     deltas = 0
     async with chat_model(SCRIPTED_REPLY) as model:
-        events = with_xstructured_output(model, StatusUpdate).astream(
+        events = with_xstructured_output(
+            RunnableRequest(
+                runnable=model, parser=ParserRequest(target=StatusUpdate)
+            )
+        ).astream(
             [
                 HumanMessage(
                     "Deployment 2026.10.04-1 finished at 14:02 UTC. All 12 "

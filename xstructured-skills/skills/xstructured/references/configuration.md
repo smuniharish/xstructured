@@ -21,7 +21,7 @@ config = ParserConfig(
     max_nesting_depth=20,
     recovery=RecoveryConfig(max_candidates=2),
 )
-# with_xstructured_output(model, Schema, parser_config=config)
+# Use config= on the ParserRequest.
 ```
 
 The wrapper, middleware, and output parser always require an envelope.
@@ -45,14 +45,17 @@ Repair sends an invalid reply back to a model, with the problems found, up to
 
 ```python
 from xstructured import RepairConfig, with_xstructured_output
+from xstructured import ParserRequest, RunnableRequest
 
 
 def make(model, schema):
     return with_xstructured_output(
-        model,
-        schema,
-        repair=model,
-        repair_config=RepairConfig(max_attempts=1),
+        RunnableRequest(
+            runnable=model,
+            parser=ParserRequest(target=schema),
+            repair=model,
+            repair_config=RepairConfig(max_attempts=1),
+        )
     )
 ```
 
@@ -71,7 +74,7 @@ def make(model, schema):
 - A mapping of names to schemas, `{"order": Order, "refund": Refund}`: the
   model answers `{"schema": "<name>", "payload": {...}}` and
   `result.schema_name` says which matched. To rename the keys, pass
-  `inspect_named_schemas(mapping, spec=NamedSchemaSpec(schema_key="kind"))`
+  `NamedSchemaRequest(target=mapping, spec=NamedSchemaSpec(schema_key="kind"))`
   as the schema.
 - Named schemas with `multiple_envelopes=True`: one
   `<xstructured name="order">...</xstructured>` envelope per applicable
@@ -99,4 +102,4 @@ A per-call context under `CONTEXT_KEY` in the run config replaces
 `inject_instructions=False` leaves the input alone; put
 `wrapper.instructions` (or `middleware.instructions`) in your own prompt. To
 change the wording, pass `renderer=` a `DefaultInstructionRenderer` subclass.
-`schema_instructions(schema)` returns the text without building a wrapper.
+`schema_instructions(InstructionRequest(target=schema))` returns the text without building a wrapper.

@@ -6,36 +6,19 @@ Everything below is importable from `xstructured`, except
 
 ## Attach points
 
-```text
-with_xstructured_output(
-    runnable, schema, *, envelope=None, parser_config=None, multiple=False,
-    multiple_envelopes=False, inject_instructions=True, repair=None,
-    repair_config=None, schema_options=None, renderer=None, injector=None,
-    extractor=None, recovery=None, decoder=None, repair_prompt=None,
-    observer=None, name=None,
-) -> XStructuredRunnable
+| Operation | Single input |
+| --- | --- |
+| `with_xstructured_output` | `RunnableRequest(runnable=..., parser=...)` |
+| `XStructuredMiddleware` | `MiddlewareRequest(parser=...)` from `xstructured.agents` |
+| `XStructuredOutputParser` | `OutputParserRequest(parser=...)` |
+| `StructuredParser` | `ParserRequest(target=...)` |
 
-XStructuredMiddleware(
-    schema, *, envelope=None, parser_config=None, multiple=False,
-    multiple_envelopes=False, inject_instructions=True, repair_config=None,
-    schema_options=None, renderer=None, extractor=None, recovery=None,
-    decoder=None, repair_prompt=None, observer=None, name=None,
-)
+Parser policy (`config`, `envelope`, `multiple`, `multiple_envelopes`,
+`schema_options`, `recovery`, `decoder`) belongs in `ParserRequest`.
+The outer request owns rendering, injection, extraction, repair and observation
+options supported by that integration.
 
-XStructuredOutputParser(
-    schema, *, envelope=None, parser_config=None, multiple=False,
-    multiple_envelopes=False, schema_options=None, renderer=None,
-    recovery=None, decoder=None,
-)
-
-StructuredParser(
-    schema, *, config=None, envelope=None, multiple=False,
-    multiple_envelopes=False, schema_options=None, recovery=None,
-    decoder=None,
-)
-```
-
-- `schema`: a Pydantic model, a `TypeAdapter`, any annotation Pydantic
+- `ParserRequest.target`: a Pydantic model, a `TypeAdapter`, any annotation Pydantic
   accepts (`list[Item]`, a `TypedDict`, a union), or a mapping of names to
   schemas for named payloads.
 - `XStructuredRunnable` exposes `runnable`, `parser`, `envelope`,
@@ -48,8 +31,8 @@ StructuredParser(
 - `XStructuredOutputParser` exposes `parser`, `schema_fingerprint`,
   `get_format_instructions()`, and `aparse` / `parse` /
   `aparse_result` / `parse_result`.
-- `StructuredParser.parse(text, *, context=...)` parses a whole response;
-  `parse_payload(payload, *, context=...)` validates JSON without an
+- `StructuredParser.parse(ParseRequest(text=text, context=...))` parses a whole response;
+  `parse_payload(ParseRequest(text=payload, context=...))` validates JSON without an
   envelope; `strip_envelopes(text)` returns the prose. Without `envelope=`
   the parser reads bare JSON (recovering it from fences or prose); pass
   `envelope=EnvelopeSpec()` to read `<xstructured>` envelopes.
@@ -89,7 +72,7 @@ StructuredParser(
 | `RecoveryConfig` | `enabled=True`, `strip_markdown_fences=True`, `strip_surrounding_text=True`, `max_candidates=4` (1 to 4) |
 | `RepairConfig` | `enabled=True`, `max_attempts=1` (1 to 5) |
 | `SchemaOptions` | `strict`, `extra`, `context`, `by_alias`, `by_name`, `config`, `json_schema_by_alias`, `ref_template`, `union_format`, `schema_generator`, `json_schema_mode` |
-| `NamedSchemaSpec` | `schema_key="schema"`, `payload_key="payload"`; pass to `inspect_named_schemas(..., spec=)` |
+| `NamedSchemaSpec` | `schema_key="schema"`, `payload_key="payload"`; pass to `NamedSchemaRequest.spec` |
 
 All are frozen and reject unknown fields.
 
@@ -111,10 +94,10 @@ parser reports it inside `RecoveryError.failures`.
 
 ## Helpers
 
-- `inspect_schema(schema)`, `inspect_named_schemas(mapping)`: resolve a schema
+- `inspect_schema(SchemaRequest(target=schema))`, `inspect_named_schemas(NamedSchemaRequest(target=mapping))`: resolve a schema
   once and reuse the `SchemaInfo` / `NamedSchemas`.
-- `schema_instructions(schema, ...)`: the instruction text alone.
-- `fingerprint_schema(schema)`, `canonical_schema_json(schema)`: a stable
+- `schema_instructions(InstructionRequest(target=schema))`: the instruction text alone.
+- `fingerprint_schema(FingerprintRequest(target=schema))`, `canonical_schema_json(CanonicalSchemaRequest(target=schema))`: a stable
   SHA-256 of the JSON Schema, for cache keys and drift checks.
 - `CONTEXT_KEY` (`"xstructured_context"`): run-config key for a per-call
   validation context.

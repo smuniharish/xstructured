@@ -36,6 +36,7 @@ import pickle
 from pydantic import BaseModel
 
 from xstructured import ParseError, RecoveryError, StructuredParser
+from xstructured import ParseRequest, ParserRequest
 
 
 class Answer(BaseModel):
@@ -43,7 +44,9 @@ class Answer(BaseModel):
 
 
 try:
-    StructuredParser(Answer).parse('{"value": "secret-ish model output"}')
+    StructuredParser(ParserRequest(target=Answer)).parse(
+        ParseRequest(text='{"value": "secret-ish model output"}')
+    )
 except RecoveryError as error:
     assert "secret-ish" not in str(error)
     assert error.text == '{"value": "secret-ish model output"}'
@@ -55,11 +58,12 @@ except RecoveryError as error:
 
 ```python
 from xstructured import LimitExceededError
+from xstructured import ParseRequest, ParserRequest
 
 
 def extract(parser: StructuredParser[Answer], text: str) -> Answer | None:
     try:
-        return parser.parse(text).value
+        return parser.parse(ParseRequest(text=text)).value
     except LimitExceededError:
         return None  # Oversized: reject without retrying.
     except ParseError as error:
@@ -68,8 +72,13 @@ def extract(parser: StructuredParser[Answer], text: str) -> Answer | None:
         return None
 
 
-assert extract(StructuredParser(Answer), '{"value": 1}') == Answer(value=1)
-assert extract(StructuredParser(Answer), "no JSON here") is None
+assert extract(
+    StructuredParser(ParserRequest(target=Answer)), '{"value": 1}'
+) == Answer(value=1)
+assert (
+    extract(StructuredParser(ParserRequest(target=Answer)), "no JSON here")
+    is None
+)
 ```
 
 The same exceptions propagate from the wrapper's `ainvoke` and `astream` (and their

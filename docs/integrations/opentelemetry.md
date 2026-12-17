@@ -27,6 +27,7 @@ from pydantic import BaseModel
 from xstructured import ParseError, with_xstructured_output
 from xstructured.otel import OpenTelemetryObserver
 from xstructured.testing import ScriptedChatModel
+from xstructured import ParserRequest, RunnableRequest
 
 
 class Routing(BaseModel):
@@ -43,7 +44,12 @@ model = ScriptedChatModel.of(
     'Billing. <xstructured>{"queue": "billing", "urgent": false}</xstructured>'
 )
 router = with_xstructured_output(
-    model, Routing, observer=observer, name="ticket-router"
+    RunnableRequest(
+        runnable=model,
+        parser=ParserRequest(target=Routing),
+        observer=observer,
+        name="ticket-router",
+    )
 )
 asyncio.run(router.ainvoke("I was charged twice."))
 
@@ -65,14 +71,21 @@ prompts, responses, and parsed values are never recorded.
 
 ## Failures
 
-A failed call records the exception, sets `error.type` to the exception class,
-and sets the span status to error. A cancelled call, or a stream the caller
+A failed call records the exception type and sets the span status to error.
+Exception messages and stack traces are not exported because they can contain
+response data. A cancelled call, or a stream the caller
 stops early, sets `xstructured.cancelled` and leaves the status unset.
 
 ```python
+from xstructured import ParserRequest, RunnableRequest
+
 exporter.clear()
 failing = with_xstructured_output(
-    ScriptedChatModel.of("No idea."), Routing, observer=observer
+    RunnableRequest(
+        runnable=ScriptedChatModel.of("No idea."),
+        parser=ParserRequest(target=Routing),
+        observer=observer,
+    )
 )
 try:
     asyncio.run(failing.ainvoke("Where does this go?"))

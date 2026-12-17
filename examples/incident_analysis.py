@@ -12,7 +12,7 @@ from langchain_core.messages import HumanMessage
 from pydantic import BaseModel, Field
 
 from _shared import banner, chat_model
-from xstructured import with_xstructured_output
+from xstructured import ParserRequest, RunnableRequest, with_xstructured_output
 
 SCRIPTED_REPLY = (
     "The rollback points to the release as the trigger; the root cause "
@@ -47,9 +47,11 @@ async def main() -> None:
         "Explain your assessment in one sentence before the structured block."
     )
     async with chat_model(SCRIPTED_REPLY) as model:
-        result = await with_xstructured_output(model, IncidentAnalysis).ainvoke(
-            [HumanMessage(report)]
-        )
+        result = await with_xstructured_output(
+            RunnableRequest(
+                runnable=model, parser=ParserRequest(target=IncidentAnalysis)
+            )
+        ).ainvoke([HumanMessage(report)])
 
     banner("Incident analysis")
     analysis = result.structured

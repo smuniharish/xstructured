@@ -18,6 +18,7 @@ nav = [
     "getting-started/index.md",
     { "Installation" = "getting-started/installation.md" },
     { "Quickstart" = "getting-started/quickstart.md" },
+    { "Migrate to request objects" = "getting-started/request-migration.md" },
   ] },
   { "User guide" = [
     "guide/index.md",

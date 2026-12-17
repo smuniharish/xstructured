@@ -37,10 +37,10 @@ API is async-first: use `ainvoke`, `astream`, and `abatch`.
 
 | The code has | Use | The value is in |
 | --- | --- | --- |
-| A chat model, chain, Runnable, or compiled graph | `with_xstructured_output(runnable, Schema)` | `(await wrapper.ainvoke(x)).structured` |
-| `create_agent` or `create_deep_agent` | `XStructuredMiddleware(Schema)` from `xstructured.agents` | `state["structured_response"].structured` |
-| A prompt template piped into a model | `XStructuredOutputParser(Schema)` | `(await chain.ainvoke(x)).structured` |
-| Text from anywhere else | `StructuredParser(Schema, envelope=EnvelopeSpec())` | `.parse(text).value` |
+| A chat model, chain, Runnable, or compiled graph | `with_xstructured_output(RunnableRequest(...))` | `(await wrapper.ainvoke(x)).structured` |
+| `create_agent` or `create_deep_agent` | `XStructuredMiddleware(MiddlewareRequest(...))` from `xstructured.agents` | `state["structured_response"].structured` |
+| A prompt template piped into a model | `XStructuredOutputParser(OutputParserRequest(...))` | `(await chain.ainvoke(x)).structured` |
+| Text from anywhere else | `StructuredParser(ParserRequest(...))` | `.parse(ParseRequest(text=text)).value` |
 
 ## Workflow
 
@@ -68,6 +68,7 @@ Copy this checklist and keep it current:
    from pydantic import BaseModel, Field
 
    from xstructured import with_xstructured_output
+   from xstructured import ParserRequest, RunnableRequest
 
 
    class Ticket(BaseModel):
@@ -75,7 +76,12 @@ Copy this checklist and keep it current:
        summary: str
 
 
-   triage = with_xstructured_output(init_chat_model("openai:gpt-5-mini"), Ticket)
+   triage = with_xstructured_output(
+       RunnableRequest(
+           runnable=init_chat_model("openai:gpt-5-mini"),
+           parser=ParserRequest(target=Ticket),
+       )
+   )
 
 
    async def handle(message: str) -> Ticket:
@@ -89,9 +95,17 @@ Copy this checklist and keep it current:
    from langchain.agents import create_agent
 
    from xstructured.agents import XStructuredMiddleware
+   from xstructured.agents import MiddlewareRequest
+   from xstructured import ParserRequest
 
    agent = create_agent(
-       model, tools=tools, middleware=[XStructuredMiddleware(Ticket)]
+       model,
+       tools=tools,
+       middleware=[
+           XStructuredMiddleware(
+               MiddlewareRequest(parser=ParserRequest(target=Ticket))
+           )
+       ],
    )
    # state = await agent.ainvoke({"messages": [("human", text)]})
    # ticket = state["structured_response"].structured

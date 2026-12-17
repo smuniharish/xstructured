@@ -18,7 +18,13 @@ from langchain_core.exceptions import OutputParserException
 from langchain_core.output_parsers import JsonOutputParser, PydanticOutputParser
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from xstructured import EnvelopeSpec, ParseError, StructuredParser
+from xstructured import (
+    EnvelopeSpec,
+    ParseError,
+    ParseRequest,
+    ParserRequest,
+    StructuredParser,
+)
 
 CASES_PATH = Path(__file__).with_name("cases.json")
 _MARKS = {True: ":white_check_mark:", False: ":x:"}
@@ -80,7 +86,7 @@ def mechanisms() -> tuple[Mechanism, ...]:
     json_parser = JsonOutputParser()
     pydantic_parser = PydanticOutputParser(pydantic_object=BenchmarkPayload)
     xstructured_parser = StructuredParser(
-        BenchmarkPayload, envelope=EnvelopeSpec()
+        ParserRequest(target=BenchmarkPayload, envelope=EnvelopeSpec())
     )
 
     def plain(text: str) -> BenchmarkPayload:
@@ -90,7 +96,7 @@ def mechanisms() -> tuple[Mechanism, ...]:
         return BenchmarkPayload.model_validate(json_parser.parse(text))
 
     def xstructured(text: str) -> BenchmarkPayload:
-        return xstructured_parser.parse(text).value
+        return xstructured_parser.parse(ParseRequest(text=text)).value
 
     return (
         Mechanism(

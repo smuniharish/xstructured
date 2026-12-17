@@ -1,6 +1,6 @@
 # LangChain Runnables
 
-`with_xstructured_output(runnable, schema)` returns an `XStructuredRunnable`. It works
+`with_xstructured_output(RunnableRequest(...))` returns an `XStructuredRunnable`. It works
 with any Runnable whose output is a string, a LangChain message, or a
 `{"messages": [...]}` state: chat models, LLMs, chains, LangGraph graphs, agents, and
 your own Runnables. For `prompt | model` chains you assemble yourself,
@@ -53,6 +53,7 @@ from langchain.chat_models import init_chat_model
 from pydantic import BaseModel
 
 from xstructured import with_xstructured_output
+from xstructured import ParserRequest, RunnableRequest
 
 
 class Summary(BaseModel):
@@ -62,8 +63,12 @@ class Summary(BaseModel):
 
 gpt = init_chat_model("openai:gpt-5-mini")
 claude = init_chat_model("anthropic:claude-sonnet-4-5")
-primary = with_xstructured_output(gpt, Summary)
-backup = with_xstructured_output(claude, Summary)
+primary = with_xstructured_output(
+    RunnableRequest(runnable=gpt, parser=ParserRequest(target=Summary))
+)
+backup = with_xstructured_output(
+    RunnableRequest(runnable=claude, parser=ParserRequest(target=Summary))
+)
 
 robust = primary.with_retry(stop_after_attempt=2).with_fallbacks([backup])
 
@@ -92,8 +97,11 @@ is built separately, for example with a `ChatPromptTemplate`: add
 from langchain_core.prompts import ChatPromptTemplate
 
 from xstructured import CONTEXT_KEY, XStructuredOutputParser
+from xstructured import OutputParserRequest, ParserRequest
 
-parser = XStructuredOutputParser(Summary)
+parser = XStructuredOutputParser(
+    OutputParserRequest(parser=ParserRequest(target=Summary))
+)
 prompt = ChatPromptTemplate.from_messages(
     [
         ("system", "You summarize documents.\n\n{format_instructions}"),
@@ -110,8 +118,9 @@ async def summarize_document(document: str) -> Summary:
 ```
 
 The parser returns the same `XStructuredResult` as the wrapper and accepts the
-parsing options (`envelope`, `parser_config`, `multiple`, `multiple_envelopes`,
-`schema_options`, `renderer`, `recovery`, `decoder`). Use the wrapper instead
+`ParserRequest` options (`envelope`, `config`, `multiple`,
+`multiple_envelopes`, `schema_options`, `recovery`, `decoder`).
+Set `renderer` on the `OutputParserRequest`. Use the wrapper instead
 when you need repair, streaming events, or an observer.
 
 ## Validation context
@@ -128,16 +137,26 @@ schema:
 
 ```python
 from langchain_core.runnables import RunnableLambda
+from xstructured import ParserRequest, RunnableRequest
 
 
 def respond(question: str) -> str:
     return "..."
 
 
-wrapper = with_xstructured_output(RunnableLambda(respond), Summary)
+wrapper = with_xstructured_output(
+    RunnableRequest(
+        runnable=RunnableLambda(respond), parser=ParserRequest(target=Summary)
+    )
+)
 # XStructuredRunnable[str, Summary]: invoke(...).structured is a Summary
 
-many = with_xstructured_output(RunnableLambda(respond), Summary, multiple=True)
+many = with_xstructured_output(
+    RunnableRequest(
+        runnable=RunnableLambda(respond),
+        parser=ParserRequest(target=Summary, multiple=True),
+    )
+)
 # XStructuredRunnable[str, list[Summary]]
 ```
 

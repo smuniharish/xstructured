@@ -6,16 +6,30 @@ import json
 from collections.abc import Mapping
 from typing import Any, override
 
-from xstructured.contracts import InstructionRenderer, require_instance
+from xstructured.contracts import InstructionRenderer
 from xstructured.core.errors import SchemaError
 from xstructured.envelope.spec import EnvelopeSpec
 
 from ._resolve import resolve_schema, strip_annotations
-from .introspection import SchemaInfo, SchemaTarget
-from .named import NamedSchemas, NamedSchemaTargets
-from .options import SchemaOptions
+from .introspection import SchemaInfo
+from .named import NamedSchemas
+from .options import SchemaRequest
 
-__all__ = ["DefaultInstructionRenderer", "schema_instructions"]
+__all__ = [
+    "DefaultInstructionRenderer",
+    "InstructionRequest",
+    "schema_instructions",
+]
+
+
+class InstructionRequest(SchemaRequest):
+    """Schema, envelope mode and renderer for prompt instructions."""
+
+    envelope: EnvelopeSpec | None = None
+    multiple: bool = False
+    multiple_envelopes: bool = False
+    renderer: InstructionRenderer | None = None
+
 
 # Auto-generated titles add tokens without guiding the model; descriptions,
 # defaults and examples are kept.
@@ -74,37 +88,17 @@ class DefaultInstructionRenderer(InstructionRenderer):
         return f"{lead}\n\n{schemas}"
 
 
-def schema_instructions(
-    target: SchemaTarget
-    | SchemaInfo
-    | NamedSchemaTargets
-    | NamedSchemas
-    | Mapping[str, Any],
-    *,
-    envelope: EnvelopeSpec | None = None,
-    multiple: bool = False,
-    multiple_envelopes: bool = False,
-    options: SchemaOptions | None = None,
-    renderer: InstructionRenderer | None = None,
-) -> str:
+def schema_instructions(request: InstructionRequest) -> str:
     """Build deterministic instructions that ask a model for schema-valid JSON.
 
     Args:
-        target: A schema target, a `SchemaInfo`, named schema targets, `NamedSchemas`,
-            or a JSON Schema document.
-        envelope: Ask for the JSON inside this envelope. Without an envelope the model is
-            asked to respond with JSON only.
-        multiple: Ask for a JSON array of values.
-        multiple_envelopes: Ask for one named envelope per applicable named schema.
-        options: Pydantic options used to generate the JSON Schema.
-        renderer: Renders the instructions. Defaults to `DefaultInstructionRenderer`.
+        request: Schema target, options, envelope mode and renderer.
 
     Returns:
         Instructions followed by the JSON Schema(s) in fenced ``json`` blocks.
 
     Raises:
         ValueError: If both *multiple* and *multiple_envelopes* are set.
-        TypeError: If *renderer* is not an `InstructionRenderer`.
         SchemaError: If *multiple_envelopes* is set without named schemas, or *target*
             cannot be introspected.
         EnvelopeError: If *multiple_envelopes* is set and the envelope is not tag-style.
@@ -113,6 +107,7 @@ def schema_instructions(
         ```python
         from pydantic import BaseModel
         from xstructured import EnvelopeSpec, schema_instructions
+        from xstructured import InstructionRequest
 
 
         class Contact(BaseModel):
@@ -120,18 +115,21 @@ def schema_instructions(
             email: str
 
 
-        print(schema_instructions(Contact, envelope=EnvelopeSpec()))
+        print(
+            schema_instructions(
+                InstructionRequest(target=Contact, envelope=EnvelopeSpec())
+            )
+        )
         ```
     """
+    target, options = request.target, request.options
+    envelope, renderer = request.envelope, request.renderer
+    multiple, multiple_envelopes = request.multiple, request.multiple_envelopes
     if multiple and multiple_envelopes:
         raise ValueError(
             "multiple and multiple_envelopes are mutually exclusive"
         )
-    active = (
-        DefaultInstructionRenderer()
-        if renderer is None
-        else require_instance(renderer, InstructionRenderer, "renderer")
-    )
+    active = DefaultInstructionRenderer() if renderer is None else renderer
     return active.render(
         resolve_schema(target, options=options),
         envelope=envelope,

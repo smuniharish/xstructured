@@ -15,7 +15,7 @@ from langchain_core.messages import HumanMessage
 from pydantic import BaseModel, Field
 
 from _shared import banner, chat_model
-from xstructured import with_xstructured_output
+from xstructured import ParserRequest, RunnableRequest, with_xstructured_output
 
 DOCUMENTS = {
     "runbook-17": (
@@ -57,7 +57,11 @@ async def main() -> None:
     )
     question = "What is required before a production rollout?"
     async with chat_model(SCRIPTED_REPLY) as model:
-        result = await with_xstructured_output(model, CitedAnswer).ainvoke(
+        result = await with_xstructured_output(
+            RunnableRequest(
+                runnable=model, parser=ParserRequest(target=CitedAnswer)
+            )
+        ).ainvoke(
             [
                 HumanMessage(
                     "Answer using only these documents. Cite every claim "

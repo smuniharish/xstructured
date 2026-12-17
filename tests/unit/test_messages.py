@@ -15,6 +15,7 @@ from langchain_core.prompt_values import ChatPromptValue, StringPromptValue
 from xstructured import (
     INSTRUCTIONS_MESSAGE_ID,
     InstructionInjector,
+    MessageExtractorRequest,
     MessageInstructionInjector,
     MessageTextExtractor,
     OutputTextExtractor,
@@ -95,7 +96,7 @@ def test_text_accepts_strings_messages_and_state() -> None:
 
 
 def test_chunk_text_filters_by_node_and_message_type() -> None:
-    only_agent = MessageTextExtractor(nodes=["agent"])
+    only_agent = MessageTextExtractor(MessageExtractorRequest(nodes=("agent",)))
     chunk = AIMessageChunk(content="x")
 
     assert only_agent.chunk_text((chunk, {"langgraph_node": "agent"})) == "x"

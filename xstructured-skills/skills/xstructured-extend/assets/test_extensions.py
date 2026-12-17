@@ -14,7 +14,12 @@ from decoder_template import LastLineFirst, PythonLiteralDecoder
 from observer_template import MetricsObserver
 from pydantic import BaseModel
 
-from xstructured import ParseError, with_xstructured_output
+from xstructured import (
+    ParseError,
+    ParserRequest,
+    RunnableRequest,
+    with_xstructured_output,
+)
 from xstructured.testing import (
     JsonDecoderContract,
     ObserverContract,
@@ -46,7 +51,10 @@ class TestMetricsObserver(ObserverContract):
 def test_the_decoder_accepts_python_literals_inside_a_wrapper() -> None:
     reply = "Here. <xstructured>{'value': 7, 'label': 'seven'}</xstructured>"
     wrapper = with_xstructured_output(
-        ScriptedChatModel.of(reply), Answer, decoder=PythonLiteralDecoder()
+        RunnableRequest(
+            runnable=ScriptedChatModel.of(reply),
+            parser=ParserRequest(target=Answer, decoder=PythonLiteralDecoder()),
+        )
     )
 
     result = asyncio.run(wrapper.ainvoke("q"))
@@ -58,7 +66,10 @@ def test_the_decoder_accepts_python_literals_inside_a_wrapper() -> None:
 def test_the_decoder_keeps_the_safety_rules() -> None:
     reply = '<xstructured>{"value": 1, "value": 2, "label": "x"}</xstructured>'
     wrapper = with_xstructured_output(
-        ScriptedChatModel.of(reply), Answer, decoder=PythonLiteralDecoder()
+        RunnableRequest(
+            runnable=ScriptedChatModel.of(reply),
+            parser=ParserRequest(target=Answer, decoder=PythonLiteralDecoder()),
+        )
     )
 
     with pytest.raises(ParseError, match="Duplicate JSON object key"):
@@ -71,7 +82,10 @@ def test_the_strategy_finds_json_on_the_last_line() -> None:
         '{"value": 3, "label": "three"}</xstructured>'
     )
     wrapper = with_xstructured_output(
-        ScriptedChatModel.of(reply), Answer, recovery=LastLineFirst()
+        RunnableRequest(
+            runnable=ScriptedChatModel.of(reply),
+            parser=ParserRequest(target=Answer, recovery=LastLineFirst()),
+        )
     )
 
     result = asyncio.run(wrapper.ainvoke("q"))
@@ -83,14 +97,20 @@ def test_the_strategy_finds_json_on_the_last_line() -> None:
 def test_the_observer_counts_successes_and_failures() -> None:
     observer = MetricsObserver()
     good = with_xstructured_output(
-        ScriptedChatModel.of(
-            '<xstructured>{"value": 1, "label": "a"}</xstructured>'
-        ),
-        Answer,
-        observer=observer,
+        RunnableRequest(
+            runnable=ScriptedChatModel.of(
+                '<xstructured>{"value": 1, "label": "a"}</xstructured>'
+            ),
+            parser=ParserRequest(target=Answer),
+            observer=observer,
+        )
     )
     bad = with_xstructured_output(
-        ScriptedChatModel.of("no envelope"), Answer, observer=observer
+        RunnableRequest(
+            runnable=ScriptedChatModel.of("no envelope"),
+            parser=ParserRequest(target=Answer),
+            observer=observer,
+        )
     )
 
     asyncio.run(good.ainvoke("q"))

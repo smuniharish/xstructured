@@ -13,7 +13,13 @@ from langchain_core.messages import (
     SystemMessage,
 )
 from langchain_core.tools import tool
-from pydantic import BaseModel, Field, ValidationInfo, field_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+)
 
 from tests.support import RecordingObserver
 from xstructured import (
@@ -21,12 +27,13 @@ from xstructured import (
     LimitExceededError,
     ParseError,
     ParserConfig,
+    ParserRequest,
     RepairConfig,
     RepairError,
     RepairPromptBuilder,
     XStructuredResult,
 )
-from xstructured.agents import XStructuredMiddleware
+from xstructured.agents import MiddlewareRequest, XStructuredMiddleware
 from xstructured.testing import ScriptedChatModel
 
 
@@ -110,7 +117,9 @@ async def arun(
 
 def test_final_answers_become_the_structured_response() -> None:
     model = recording(VALID)
-    middleware = XStructuredMiddleware(Report)
+    middleware = XStructuredMiddleware(
+        MiddlewareRequest(parser=ParserRequest(target=Report))
+    )
 
     state = run(middleware, model)
 
@@ -127,12 +136,21 @@ def test_final_answers_become_the_structured_response() -> None:
 async def test_tool_calls_pass_through_to_the_tools() -> None:
     model = recording(LOOKUP, VALID)
 
-    state = await arun(XStructuredMiddleware(Report), model)
+    state = await arun(
+        XStructuredMiddleware(
+            MiddlewareRequest(parser=ParserRequest(target=Report))
+        ),
+        model,
+    )
 
     assert state["structured_response"].structured.severity == "high"
     assert [m.type for m in state["messages"]] == ["human", "ai", "tool", "ai"]
     assert all(
-        call[0].text.endswith(XStructuredMiddleware(Report).instructions)
+        call[0].text.endswith(
+            XStructuredMiddleware(
+                MiddlewareRequest(parser=ParserRequest(target=Report))
+            ).instructions
+        )
         for call in model.calls
     )
 
@@ -140,16 +158,30 @@ async def test_tool_calls_pass_through_to_the_tools() -> None:
 def test_existing_system_prompts_are_extended() -> None:
     model = recording(VALID)
 
-    run(XStructuredMiddleware(Report), model, system_prompt="Be brief.")
+    run(
+        XStructuredMiddleware(
+            MiddlewareRequest(parser=ParserRequest(target=Report))
+        ),
+        model,
+        system_prompt="Be brief.",
+    )
 
     content = model.calls[0][0].text
     assert content.startswith("Be brief.\n\n")
-    assert content.endswith(XStructuredMiddleware(Report).instructions)
+    assert content.endswith(
+        XStructuredMiddleware(
+            MiddlewareRequest(parser=ParserRequest(target=Report))
+        ).instructions
+    )
 
 
 def test_instructions_can_live_in_the_agent_prompt() -> None:
     model = recording(VALID)
-    middleware = XStructuredMiddleware(Report, inject_instructions=False)
+    middleware = XStructuredMiddleware(
+        MiddlewareRequest(
+            parser=ParserRequest(target=Report), inject_instructions=False
+        )
+    )
 
     state = run(middleware, model, system_prompt=middleware.instructions)
 
@@ -159,14 +191,22 @@ def test_instructions_can_live_in_the_agent_prompt() -> None:
 
 def test_invalid_answers_fail_without_repair() -> None:
     with pytest.raises(ParseError):
-        run(XStructuredMiddleware(Report), recording(INVALID))
+        run(
+            XStructuredMiddleware(
+                MiddlewareRequest(parser=ParserRequest(target=Report))
+            ),
+            recording(INVALID),
+        )
 
 
 @pytest.mark.parametrize("is_async", [False, True])
 async def test_invalid_answers_are_repaired(is_async: bool) -> None:
     model = recording(INVALID, VALID)
     middleware = XStructuredMiddleware(
-        Report, repair_config=RepairConfig(max_attempts=2)
+        MiddlewareRequest(
+            parser=ParserRequest(target=Report),
+            repair_config=RepairConfig(max_attempts=2),
+        )
     )
 
     state = (
@@ -188,7 +228,10 @@ async def test_invalid_answers_are_repaired(is_async: bool) -> None:
 async def test_repair_stops_when_the_budget_is_spent(is_async: bool) -> None:
     model = recording(INVALID, INVALID, LOOKUP)
     middleware = XStructuredMiddleware(
-        Report, repair_config=RepairConfig(max_attempts=2)
+        MiddlewareRequest(
+            parser=ParserRequest(target=Report),
+            repair_config=RepairConfig(max_attempts=2),
+        )
     )
 
     async def attempt() -> Any:
@@ -208,7 +251,10 @@ async def test_repair_stops_when_the_budget_is_spent(is_async: bool) -> None:
 def test_tool_calls_during_repair_count_as_failures() -> None:
     model = recording(INVALID, LOOKUP)
     middleware = XStructuredMiddleware(
-        Report, repair_config=RepairConfig(max_attempts=1)
+        MiddlewareRequest(
+            parser=ParserRequest(target=Report),
+            repair_config=RepairConfig(max_attempts=1),
+        )
     )
 
     with pytest.raises(RepairError) as caught:
@@ -219,9 +265,12 @@ def test_tool_calls_during_repair_count_as_failures() -> None:
 
 def test_limit_errors_are_not_repaired() -> None:
     middleware = XStructuredMiddleware(
-        Report,
-        parser_config=ParserConfig(max_input_chars=10),
-        repair_config=RepairConfig(),
+        MiddlewareRequest(
+            parser=ParserRequest(
+                target=Report, config=ParserConfig(max_input_chars=10)
+            ),
+            repair_config=RepairConfig(),
+        )
     )
 
     with pytest.raises(LimitExceededError):
@@ -241,9 +290,11 @@ def test_custom_repair_prompts_are_appended(
     model = recording(INVALID, VALID)
     builder = PromptMessages(prompt)
     middleware = XStructuredMiddleware(
-        Report,
-        repair_config=RepairConfig(max_attempts=3),
-        repair_prompt=builder,
+        MiddlewareRequest(
+            parser=ParserRequest(target=Report),
+            repair_config=RepairConfig(max_attempts=3),
+            repair_prompt=builder,
+        )
     )
 
     run(middleware, model)
@@ -254,9 +305,11 @@ def test_custom_repair_prompts_are_appended(
 
 def test_unsupported_repair_prompts_fail() -> None:
     middleware = XStructuredMiddleware(
-        Report,
-        repair_config=RepairConfig(),
-        repair_prompt=PromptMessages(42),
+        MiddlewareRequest(
+            parser=ParserRequest(target=Report),
+            repair_config=RepairConfig(),
+            repair_prompt=PromptMessages(42),
+        )
     )
 
     with pytest.raises(TypeError, match="repair_prompt must build"):
@@ -265,24 +318,48 @@ def test_unsupported_repair_prompts_fail() -> None:
 
 def test_repair_prompts_require_repair_config() -> None:
     with pytest.raises(ValueError, match="requires repair_config"):
-        XStructuredMiddleware(Report, repair_prompt=PromptMessages("x"))
+        XStructuredMiddleware(
+            MiddlewareRequest(
+                parser=ParserRequest(target=Report),
+                repair_prompt=PromptMessages("x"),
+            )
+        )
 
 
 def test_extension_points_are_type_checked() -> None:
-    with pytest.raises(TypeError, match="observer must be an instance"):
-        XStructuredMiddleware(Report, observer=object())  # type: ignore[arg-type]
+    with pytest.raises(
+        ValidationError, match=r"observer\n.*instance of Observer"
+    ):
+        XStructuredMiddleware(
+            MiddlewareRequest(
+                parser=ParserRequest(target=Report),
+                observer=object(),  # type: ignore[arg-type]
+            )
+        )  # type: ignore[arg-type]
 
 
 async def test_the_validation_context_comes_from_the_agent_config() -> None:
     config = {"configurable": {CONTEXT_KEY: {"allowed": ["low"]}}}
 
     with pytest.raises(ParseError, match="must be one of"):
-        await arun(XStructuredMiddleware(Report), recording(VALID), config)
+        await arun(
+            XStructuredMiddleware(
+                MiddlewareRequest(parser=ParserRequest(target=Report))
+            ),
+            recording(VALID),
+            config,
+        )
 
 
 async def test_final_answers_are_observed() -> None:
     observer = RecordingObserver()
-    middleware = XStructuredMiddleware(Report, observer=observer, name="report")
+    middleware = XStructuredMiddleware(
+        MiddlewareRequest(
+            parser=ParserRequest(target=Report),
+            observer=observer,
+            name="report",
+        )
+    )
 
     await arun(middleware, recording(LOOKUP, VALID))
     with pytest.raises(ParseError):
@@ -296,15 +373,26 @@ async def test_final_answers_are_observed() -> None:
 
 
 def test_the_middleware_describes_itself() -> None:
-    middleware = XStructuredMiddleware(Report, name="report")
+    middleware = XStructuredMiddleware(
+        MiddlewareRequest(parser=ParserRequest(target=Report), name="report")
+    )
 
     assert middleware.name == "report"
-    assert XStructuredMiddleware(Report).name == "XStructuredMiddleware"
+    assert (
+        XStructuredMiddleware(
+            MiddlewareRequest(parser=ParserRequest(target=Report))
+        ).name
+        == "XStructuredMiddleware"
+    )
     assert repr(middleware) == "XStructuredMiddleware(name='report')"
     assert middleware.parser.config.require_envelope
     required = ParserConfig(require_envelope=True)
     assert (
-        XStructuredMiddleware(Report, parser_config=required).parser.config
+        XStructuredMiddleware(
+            MiddlewareRequest(
+                parser=ParserRequest(target=Report, config=required)
+            )
+        ).parser.config
         is required
     )
     assert len(middleware.schema_fingerprint) == 64
@@ -312,7 +400,9 @@ def test_the_middleware_describes_itself() -> None:
 
 @pytest.mark.parametrize("is_async", [False, True])
 async def test_responses_without_messages_pass_through(is_async: bool) -> None:
-    middleware = XStructuredMiddleware(Report)
+    middleware = XStructuredMiddleware(
+        MiddlewareRequest(parser=ParserRequest(target=Report))
+    )
     request = ModelRequest(model=ScriptedChatModel.of(), messages=[])
     empty = ModelResponse(result=[HumanMessage("not an answer")])
 
@@ -331,7 +421,11 @@ async def test_responses_without_messages_pass_through(is_async: bool) -> None:
 async def test_deep_agents_get_a_structured_response() -> None:
     agent = create_deep_agent(
         model=ScriptedChatModel.of(VALID),
-        middleware=[XStructuredMiddleware(Report)],
+        middleware=[
+            XStructuredMiddleware(
+                MiddlewareRequest(parser=ParserRequest(target=Report))
+            )
+        ],
     )
 
     state = await agent.ainvoke({"messages": [HumanMessage("What happened?")]})

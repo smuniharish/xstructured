@@ -36,6 +36,8 @@ from .core import (
     XStructuredResult,
 )
 from .envelope import EnvelopeScanner, EnvelopeSpec, EnvelopeState, ScanEvent
+from .envelope.scanner import EnvelopeScannerRequest
+from .envelope.spec import EnvelopeWrapRequest
 from .langchain import (
     CONTEXT_KEY,
     INSTRUCTIONS_MESSAGE_ID,
@@ -46,12 +48,15 @@ from .langchain import (
     XStructuredRunnable,
     with_xstructured_output,
 )
+from .langchain._messages import MessageExtractorRequest
+from .langchain.request import OutputParserRequest, RunnableRequest
 from .parser import (
     ConservativeRecovery,
     JsonSafetyError,
     StrictJsonDecoder,
     StructuredParser,
 )
+from .parser.request import ParseRequest, ParserRequest
 from .schema import (
     DefaultInstructionRenderer,
     NamedSchemas,
@@ -66,7 +71,12 @@ from .schema import (
     inspect_schema,
     schema_instructions,
 )
+from .schema.fingerprint import CanonicalSchemaRequest, FingerprintRequest
+from .schema.instructions import InstructionRequest
+from .schema.named import NamedSchemaRequest
+from .schema.options import SchemaRequest
 from .streaming import StreamDecoder, StreamEvent, StreamEventKind
+from .streaming.decoder import StreamRequest
 
 __version__ = _version("xstructured")
 
@@ -74,43 +84,56 @@ __all__ = [
     "CONTEXT_KEY",
     "INSTRUCTIONS_MESSAGE_ID",
     "AttributeValue",
+    "CanonicalSchemaRequest",
     "ConservativeRecovery",
     "DefaultInstructionRenderer",
     "DefaultRepairPrompt",
     "EnvelopeError",
     "EnvelopeScanner",
+    "EnvelopeScannerRequest",
     "EnvelopeSpec",
     "EnvelopeState",
+    "EnvelopeWrapRequest",
+    "FingerprintRequest",
     "InstructionInjector",
     "InstructionRenderer",
+    "InstructionRequest",
     "JsonDecoder",
     "JsonSafetyError",
     "LimitExceededError",
+    "MessageExtractorRequest",
     "MessageInstructionInjector",
     "MessageTextExtractor",
+    "NamedSchemaRequest",
     "NamedSchemaSpec",
     "NamedSchemaTargets",
     "NamedSchemas",
     "Observation",
     "Observer",
+    "OutputParserRequest",
     "OutputTextExtractor",
     "ParseError",
+    "ParseRequest",
     "ParseResult",
     "ParserConfig",
+    "ParserRequest",
     "RecoveryConfig",
     "RecoveryError",
     "RecoveryStrategy",
     "RepairConfig",
     "RepairError",
     "RepairPromptBuilder",
+    "RunnableRequest",
     "ScanEvent",
     "SchemaError",
     "SchemaInfo",
     "SchemaOptions",
+    "SchemaRequest",
     "SchemaTarget",
     "StreamDecoder",
     "StreamEvent",
     "StreamEventKind",
+    "StreamRequest",
     "StrictJsonDecoder",
     "StructuredParser",
     "XStructuredError",

@@ -13,6 +13,7 @@ from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel
 
 from xstructured import with_xstructured_output
+from xstructured import ParserRequest, RunnableRequest
 
 
 class Triage(BaseModel):
@@ -27,7 +28,12 @@ class State(BaseModel):
     action: str = ""
 
 
-triage = with_xstructured_output(init_chat_model("openai:gpt-5-mini"), Triage)
+triage = with_xstructured_output(
+    RunnableRequest(
+        runnable=init_chat_model("openai:gpt-5-mini"),
+        parser=ParserRequest(target=Triage),
+    )
+)
 
 
 async def triage_request(state: State) -> dict[str, Triage]:

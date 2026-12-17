@@ -1,5 +1,7 @@
 # Output parser
 
+::: xstructured.OutputParserRequest
+
 ::: xstructured.XStructuredOutputParser
     options:
       members:

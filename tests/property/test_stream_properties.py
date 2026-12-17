@@ -15,8 +15,12 @@ from pydantic import BaseModel
 from tests.support import ChunkRunnable, chunked
 from xstructured import (
     EnvelopeSpec,
+    EnvelopeWrapRequest,
+    ParserRequest,
+    RunnableRequest,
     StreamDecoder,
     StreamEventKind,
+    StreamRequest,
     StructuredParser,
     with_xstructured_output,
 )
@@ -36,8 +40,14 @@ def test_events_preserve_every_character_in_order(
     value: str, before: str, after: str, widths: list[int]
 ) -> None:
     payload = Message(text=value).model_dump_json()
-    document = before + EnvelopeSpec().wrap(payload) + after
-    decoder = StreamDecoder(StructuredParser(Message))
+    document = (
+        before
+        + EnvelopeSpec().wrap(EnvelopeWrapRequest(payload=payload))
+        + after
+    )
+    decoder = StreamDecoder(
+        StreamRequest(parser=StructuredParser(ParserRequest(target=Message)))
+    )
     events = [
         event
         for chunk in chunked(document, widths)
@@ -69,11 +79,15 @@ def test_stream_and_invoke_agree(
 ) -> None:
     document = (
         before
-        + EnvelopeSpec().wrap(Message(text=value).model_dump_json())
+        + EnvelopeSpec().wrap(
+            EnvelopeWrapRequest(payload=Message(text=value).model_dump_json())
+        )
         + after
     )
     runnable = ChunkRunnable(chunked(document, widths))
-    wrapper = with_xstructured_output(runnable, Message)
+    wrapper = with_xstructured_output(
+        RunnableRequest(runnable=runnable, parser=ParserRequest(target=Message))
+    )
 
     invoked = wrapper.invoke("q")
     streamed = list(wrapper.stream("q"))[-1].result
@@ -96,7 +110,11 @@ class DecoderMachine(RuleBasedStateMachine):
 
     def __init__(self) -> None:
         super().__init__()
-        self.decoder = StreamDecoder(StructuredParser(Message))
+        self.decoder = StreamDecoder(
+            StreamRequest(
+                parser=StructuredParser(ParserRequest(target=Message))
+            )
+        )
         self.offset = 0
         self.text = ""
 

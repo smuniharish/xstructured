@@ -6,15 +6,14 @@ import json
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from itertools import islice
-from typing import Any, Literal, overload
+from typing import Any
 
-from pydantic import TypeAdapter, ValidationError
+from pydantic import ValidationError
 
 from xstructured._scan import scan_for_delimiter
 from xstructured.contracts import (
     JsonDecoder,
     RecoveryStrategy,
-    require_instance,
 )
 from xstructured.core.config import ParserConfig
 from xstructured.core.errors import (
@@ -24,15 +23,19 @@ from xstructured.core.errors import (
     SchemaError,
 )
 from xstructured.core.result import ParseResult
-from xstructured.envelope.scanner import EnvelopeScanner, EnvelopeState
+from xstructured.envelope.scanner import (
+    EnvelopeScanner,
+    EnvelopeScannerRequest,
+    EnvelopeState,
+)
 from xstructured.envelope.spec import EnvelopeSpec
 from xstructured.schema._resolve import resolve_schema
-from xstructured.schema.introspection import UNSET, SchemaInfo, SchemaTarget
-from xstructured.schema.named import NamedSchemas, NamedSchemaTargets
-from xstructured.schema.options import SchemaOptions
+from xstructured.schema.introspection import SchemaInfo
+from xstructured.schema.named import NamedSchemas
 
 from .json_safety import JsonSafetyError, StrictJsonDecoder
 from .recovery import ConservativeRecovery
+from .request import ParseRequest, ParserRequest
 
 __all__ = ["StructuredParser"]
 
@@ -59,25 +62,10 @@ class StructuredParser[T]:
     dates.
 
     Args:
-        schema: A schema target (model class, `TypeAdapter`, or annotation), a
-            `SchemaInfo`, or named schemas (a mapping of names to targets, or
-            `NamedSchemas`). With named schemas each value is a JSON object
-            ``{"schema": "<name>", "payload": <value>}``, unless *multiple_envelopes* is
-            set.
-        config: Limits and recovery settings.
-        envelope: Extract the JSON from this envelope first. Required envelopes are
-            controlled by `ParserConfig.require_envelope`.
-        multiple: Expect a JSON array and validate every item; the value is a list.
-        multiple_envelopes: Expect one tag-style envelope per named schema, such as
-            ``<xstructured name="finding">``; the value is a dict keyed by name.
-        schema_options: Pydantic options for the adapter, JSON Schema, and validation.
-        recovery: Chooses the candidates to try. Defaults to `ConservativeRecovery`
-            configured from `RecoveryConfig`.
-        decoder: Decodes each candidate. Defaults to `StrictJsonDecoder`.
+        request: Schema target, envelope mode, limits and extension points.
 
     Raises:
         ValueError: If *multiple* and *multiple_envelopes* are both set.
-        TypeError: If *recovery* or *decoder* does not subclass its base class.
         SchemaError: If the schema cannot be introspected, a JSON Schema document is
             passed, or *multiple_envelopes* is set without named schemas.
         EnvelopeError: If *multiple_envelopes* is set with non-tag-style delimiters.
@@ -86,119 +74,34 @@ class StructuredParser[T]:
         ```python
         from pydantic import BaseModel
         from xstructured import StructuredParser
+        from xstructured.parser.request import ParseRequest, ParserRequest
 
 
         class Answer(BaseModel):
             value: int
 
 
-        result = StructuredParser(Answer).parse('Sure! {"value": 42}')
+        result = StructuredParser(ParserRequest(target=Answer)).parse(
+            ParseRequest(text='Sure! {"value": 42}')
+        )
         assert result.value == Answer(value=42)
         assert result.recovered
         ```
     """
 
-    @overload
-    def __init__[S](
-        self: StructuredParser[S],
-        schema: type[S],
-        *,
-        config: ParserConfig | None = None,
-        envelope: EnvelopeSpec | None = None,
-        multiple: Literal[False] = False,
-        multiple_envelopes: Literal[False] = False,
-        schema_options: SchemaOptions | None = None,
-        recovery: RecoveryStrategy | None = None,
-        decoder: JsonDecoder | None = None,
-    ) -> None: ...
-
-    @overload
-    def __init__[S](
-        self: StructuredParser[list[S]],
-        schema: type[S],
-        *,
-        config: ParserConfig | None = None,
-        envelope: EnvelopeSpec | None = None,
-        multiple: Literal[True],
-        multiple_envelopes: Literal[False] = False,
-        schema_options: SchemaOptions | None = None,
-        recovery: RecoveryStrategy | None = None,
-        decoder: JsonDecoder | None = None,
-    ) -> None: ...
-
-    @overload
-    def __init__[S](
-        self: StructuredParser[S],
-        schema: TypeAdapter[S],
-        *,
-        config: ParserConfig | None = None,
-        envelope: EnvelopeSpec | None = None,
-        multiple: Literal[False] = False,
-        multiple_envelopes: Literal[False] = False,
-        schema_options: SchemaOptions | None = None,
-        recovery: RecoveryStrategy | None = None,
-        decoder: JsonDecoder | None = None,
-    ) -> None: ...
-
-    @overload
-    def __init__[S](
-        self: StructuredParser[list[S]],
-        schema: TypeAdapter[S],
-        *,
-        config: ParserConfig | None = None,
-        envelope: EnvelopeSpec | None = None,
-        multiple: Literal[True],
-        multiple_envelopes: Literal[False] = False,
-        schema_options: SchemaOptions | None = None,
-        recovery: RecoveryStrategy | None = None,
-        decoder: JsonDecoder | None = None,
-    ) -> None: ...
-
-    @overload
-    def __init__(
-        self: StructuredParser[dict[str, Any]],
-        schema: NamedSchemaTargets | NamedSchemas,
-        *,
-        config: ParserConfig | None = None,
-        envelope: EnvelopeSpec | None = None,
-        multiple: Literal[False] = False,
-        multiple_envelopes: Literal[True],
-        schema_options: SchemaOptions | None = None,
-        recovery: RecoveryStrategy | None = None,
-        decoder: JsonDecoder | None = None,
-    ) -> None: ...
-
-    @overload
-    def __init__(
-        self: StructuredParser[Any],
-        schema: SchemaTarget | SchemaInfo | NamedSchemaTargets | NamedSchemas,
-        *,
-        config: ParserConfig | None = None,
-        envelope: EnvelopeSpec | None = None,
-        multiple: bool = False,
-        multiple_envelopes: bool = False,
-        schema_options: SchemaOptions | None = None,
-        recovery: RecoveryStrategy | None = None,
-        decoder: JsonDecoder | None = None,
-    ) -> None: ...
-
-    def __init__(
-        self,
-        schema: SchemaTarget | SchemaInfo | NamedSchemaTargets | NamedSchemas,
-        *,
-        config: ParserConfig | None = None,
-        envelope: EnvelopeSpec | None = None,
-        multiple: bool = False,
-        multiple_envelopes: bool = False,
-        schema_options: SchemaOptions | None = None,
-        recovery: RecoveryStrategy | None = None,
-        decoder: JsonDecoder | None = None,
-    ) -> None:
+    def __init__(self, request: ParserRequest[T]) -> None:
+        multiple = request.multiple
+        multiple_envelopes = request.multiple_envelopes
+        envelope = request.envelope
+        recovery = request.recovery
+        decoder = request.decoder
         if multiple and multiple_envelopes:
             raise ValueError(
                 "multiple and multiple_envelopes are mutually exclusive"
             )
-        resolved = resolve_schema(schema, options=schema_options)
+        resolved = resolve_schema(
+            request.target, options=request.schema_options
+        )
         if isinstance(resolved, dict):
             raise SchemaError(
                 "StructuredParser needs Pydantic schema targets; a JSON Schema document "
@@ -207,20 +110,15 @@ class StructuredParser[T]:
         if multiple_envelopes and not isinstance(resolved, NamedSchemas):
             raise SchemaError("multiple_envelopes requires named schemas")
 
-        self._config = config or ParserConfig()
+        self._config = request.config
         recovery_config = self._config.recovery
         self._recovery: RecoveryStrategy = (
-            ConservativeRecovery(
-                strip_markdown_fences=recovery_config.strip_markdown_fences,
-                strip_surrounding_text=recovery_config.strip_surrounding_text,
-            )
+            ConservativeRecovery(recovery_config)
             if recovery is None
-            else require_instance(recovery, RecoveryStrategy, "recovery")
+            else recovery
         )
         self._decoder: JsonDecoder = (
-            StrictJsonDecoder()
-            if decoder is None
-            else require_instance(decoder, JsonDecoder, "decoder")
+            StrictJsonDecoder() if decoder is None else decoder
         )
         if envelope is None and (
             multiple_envelopes or self._config.require_envelope
@@ -273,22 +171,18 @@ class StructuredParser[T]:
         """Whether one named envelope per schema is expected."""
         return self._named_envelopes is not None
 
-    def parse(self, text: str, *, context: Any = UNSET) -> ParseResult[T]:
+    def parse(self, request: ParseRequest) -> ParseResult[T]:
         """Parse one complete response.
 
         Args:
-            text: The complete model response.
-            context: Pydantic validation context for this call. Defaults to
-                `SchemaOptions.context`.
+            request: Complete response text and optional validation context.
 
         Raises:
-            TypeError: If *text* is not a string.
             LimitExceededError: If a resource limit is exceeded.
             RecoveryError: If no recovery candidate validates (recovery enabled).
             ParseError: For every other parsing or validation failure.
         """
-        if not isinstance(text, str):
-            raise TypeError("Parser input must be a string")
+        text, context = request.text, request.context
         maximum = self._config.max_input_chars
         if len(text) > maximum:
             raise LimitExceededError(
@@ -314,27 +208,21 @@ class StructuredParser[T]:
             schema_name=schema_name,
         )
 
-    def parse_payload(
-        self, payload: str, *, context: Any = UNSET
-    ) -> ParseResult[T]:
+    def parse_payload(self, request: ParseRequest) -> ParseResult[T]:
         """Parse JSON text that was already extracted from its envelope.
 
         Recovery and validation work as in `parse`; envelope handling and the input
         limit are skipped. `ParseResult.raw` is the payload itself.
 
         Args:
-            payload: The extracted payload text.
-            context: Pydantic validation context for this call. Defaults to
-                `SchemaOptions.context`.
+            request: Extracted payload text and optional validation context.
 
         Raises:
-            TypeError: If *payload* is not a string.
             ValueError: If the parser expects named envelopes.
             RecoveryError: If no recovery candidate validates (recovery enabled).
             ParseError: For every other parsing or validation failure.
         """
-        if not isinstance(payload, str):
-            raise TypeError("Parser input must be a string")
+        payload, context = request.text, request.context
         if self._named_envelopes is not None:
             raise ValueError("parse_payload does not support named envelopes")
         value, json_text, recovered, schema_name = self._first_valid(
@@ -370,7 +258,9 @@ class StructuredParser[T]:
             return "".join(parts)
         limit = max(len(text), 1)
         scanner = EnvelopeScanner(
-            envelope, max_envelope_chars=limit, max_payload_chars=limit
+            EnvelopeScannerRequest(
+                spec=envelope, max_envelope_chars=limit, max_payload_chars=limit
+            )
         )
         scan = scanner.feed(text)
         if scanner.span is not None:
@@ -385,9 +275,11 @@ class StructuredParser[T]:
         if envelope is None:
             return text, ()
         scanner = EnvelopeScanner(
-            envelope,
-            max_envelope_chars=self._config.max_envelope_chars,
-            max_payload_chars=self._config.max_payload_chars,
+            EnvelopeScannerRequest(
+                spec=envelope,
+                max_envelope_chars=self._config.max_envelope_chars,
+                max_payload_chars=self._config.max_payload_chars,
+            )
         )
         scanner.feed(text)
         if scanner.payload is not None and scanner.span is not None:

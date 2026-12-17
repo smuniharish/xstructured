@@ -1,5 +1,7 @@
 # Runnable integration
 
+::: xstructured.RunnableRequest
+
 ::: xstructured.with_xstructured_output
 
 ::: xstructured.XStructuredRunnable

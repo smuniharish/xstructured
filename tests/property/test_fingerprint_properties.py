@@ -7,7 +7,7 @@ from typing import Any
 from hypothesis import given
 from hypothesis import strategies as st
 
-from xstructured import fingerprint_schema
+from xstructured import FingerprintRequest, fingerprint_schema
 
 ANNOTATIONS = st.dictionaries(
     st.sampled_from(
@@ -49,7 +49,9 @@ def test_annotations_and_ordering_do_not_matter(
 ) -> None:
     plain, annotated = pair
 
-    assert fingerprint_schema(plain) == fingerprint_schema(annotated)
+    assert fingerprint_schema(
+        FingerprintRequest(target=plain)
+    ) == fingerprint_schema(FingerprintRequest(target=annotated))
 
 
 @given(pair=schemas(), extra=st.text(min_size=1, max_size=6))
@@ -64,4 +66,6 @@ def test_adding_a_property_changes_the_fingerprint(
         "properties": {**plain["properties"], extra: {"type": "string"}},
     }
 
-    assert fingerprint_schema(extended) != fingerprint_schema(plain)
+    assert fingerprint_schema(
+        FingerprintRequest(target=extended)
+    ) != fingerprint_schema(FingerprintRequest(target=plain))

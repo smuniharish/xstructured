@@ -19,10 +19,10 @@ character, and must not contain double quotes or backslashes, so they can never 
 confused with JSON string content.
 
 ```python
-from xstructured import EnvelopeSpec
+from xstructured import EnvelopeSpec, EnvelopeWrapRequest
 
 spec = EnvelopeSpec("<result>", "</result>")
-print(spec.wrap('{"value": 1}'))  # <result>{"value": 1}</result>
+print(spec.wrap(EnvelopeWrapRequest(payload='{"value": 1}')))
 ```
 
 ## Delimiters inside JSON strings
@@ -49,9 +49,17 @@ length of input is held back at any time.
 
 ```python
 from xstructured import EnvelopeScanner, EnvelopeSpec
+from xstructured import EnvelopeScannerRequest
 
-scanner = EnvelopeScanner(EnvelopeSpec("<result>", "</result>"))
-for chunk in ["Sure! <res", 'ult>{"value"', ": 1}</res", "ult> Anything else?"]:
+scanner = EnvelopeScanner(
+    EnvelopeScannerRequest(spec=EnvelopeSpec("<result>", "</result>"))
+)
+for chunk in [
+    "Sure! <res",
+    'ult>{"value"',
+    ": 1}</res",
+    "ult> Anything else?",
+]:
     event = scanner.feed(chunk)
     print(
         event.state,
@@ -62,7 +70,10 @@ for chunk in ["Sure! <res", 'ult>{"value"', ": 1}</res", "ult> Anything else?"]:
 
 assert scanner.complete
 assert scanner.payload == '{"value": 1}'
-assert scanner.span == (6, 35)  # offsets of the envelope in all text fed so far
+assert scanner.span == (
+    6,
+    35,
+)  # offsets of the envelope in all text fed so far
 ```
 
 The scanner enforces `max_envelope_chars` and `max_payload_chars`, and raises
@@ -76,7 +87,13 @@ validated payloads (see [Multiple payloads](multiple-payloads.md)):
 
 ```python
 spec = EnvelopeSpec()
-print(spec.wrap('{"title": "Checkout regression"}', name="finding"))
+print(
+    spec.wrap(
+        EnvelopeWrapRequest(
+            payload='{"title": "Checkout regression"}', name="finding"
+        )
+    )
+)
 # <xstructured name="finding">{"title": "Checkout regression"}</xstructured>
 ```
 

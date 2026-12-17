@@ -14,8 +14,12 @@ from pydantic import BaseModel, Field, TypeAdapter
 from tests.support import chunked
 from xstructured import (
     EnvelopeScanner,
+    EnvelopeScannerRequest,
     EnvelopeSpec,
+    EnvelopeWrapRequest,
     ParseError,
+    ParseRequest,
+    ParserRequest,
     StructuredParser,
 )
 from xstructured.parser.json_safety import JsonSafetyError, StrictJsonDecoder
@@ -103,7 +107,9 @@ def test_models_round_trip_through_common_response_shapes(
         "prose": f"Here you go:\n{payload}\nThanks!",
     }[wrapper]
 
-    result = StructuredParser(Record).parse(text)
+    result = StructuredParser(ParserRequest(target=Record)).parse(
+        ParseRequest(text=text)
+    )
 
     assert result.value == record
     assert result.recovered is (wrapper != "bare")
@@ -113,7 +119,9 @@ def test_models_round_trip_through_common_response_shapes(
 @given(text=st.text(alphabet='{}[]"ab:1, \n`', max_size=40))
 def test_recovery_never_invents_json(text: str) -> None:
     try:
-        result = StructuredParser(TypeAdapter(Any)).parse(text)
+        result = StructuredParser(ParserRequest(target=TypeAdapter(Any))).parse(
+            ParseRequest(text=text)
+        )
     except ParseError:
         return
 
@@ -126,8 +134,9 @@ def test_envelopes_are_extracted_at_any_chunk_boundaries(
 ) -> None:
     payload = record.model_dump_json()
     envelope = EnvelopeSpec()
-    text = before + envelope.wrap(payload) + after
-    scanner = EnvelopeScanner(envelope)
+    wrapped = envelope.wrap(EnvelopeWrapRequest(payload=payload))
+    text = before + wrapped + after
+    scanner = EnvelopeScanner(EnvelopeScannerRequest(spec=envelope))
     outside: list[str] = []
     for chunk in chunked(text, widths):
         event = scanner.feed(chunk)
@@ -137,10 +146,13 @@ def test_envelopes_are_extracted_at_any_chunk_boundaries(
     assert "".join(outside) == before + after
     assert scanner.span == (
         len(before),
-        len(before) + len(envelope.wrap(payload)),
+        len(before) + len(wrapped),
     )
     assert (
-        StructuredParser(Record, envelope=envelope).parse(text).value == record
+        StructuredParser(ParserRequest(target=Record, envelope=envelope))
+        .parse(ParseRequest(text=text))
+        .value
+        == record
     )
 
 

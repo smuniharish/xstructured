@@ -97,6 +97,7 @@ from langchain.chat_models import init_chat_model
 from pydantic import BaseModel
 
 from xstructured import with_xstructured_output
+from xstructured import ParserRequest, RunnableRequest
 
 
 class Contact(BaseModel):
@@ -106,7 +107,9 @@ class Contact(BaseModel):
 
 async def main() -> None:
     model = init_chat_model("openai:gpt-5-mini")
-    extractor = with_xstructured_output(model, Contact)
+    extractor = with_xstructured_output(
+        RunnableRequest(runnable=model, parser=ParserRequest(target=Contact))
+    )
     result = await extractor.ainvoke(
         "Please add Priya Shah (priya.shah@example.com) to the review."
     )

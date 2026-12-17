@@ -12,13 +12,16 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
 
+from pydantic import InstanceOf
+
 from xstructured.core.errors import SchemaError
 from xstructured.envelope.spec import NAME_PATTERN
 
 from .introspection import SchemaInfo, SchemaTarget, inspect_schema
-from .options import SchemaOptions
+from .options import SchemaRequest
 
 __all__ = [
+    "NamedSchemaRequest",
     "NamedSchemaSpec",
     "NamedSchemaTargets",
     "NamedSchemas",
@@ -102,25 +105,24 @@ class NamedSchemas:
             ) from None
 
 
-def inspect_named_schemas(
-    targets: NamedSchemaTargets | NamedSchemas,
-    *,
-    spec: NamedSchemaSpec | None = None,
-    options: SchemaOptions | None = None,
-) -> NamedSchemas:
+class NamedSchemaRequest(SchemaRequest):
+    """Named schema targets, options, and optional discriminator keys."""
+
+    target: NamedSchemaTargets | InstanceOf[NamedSchemas]
+    spec: NamedSchemaSpec | None = None
+
+
+def inspect_named_schemas(request: NamedSchemaRequest) -> NamedSchemas:
     """Resolve every named schema target.
 
     Args:
-        targets: Mapping of names to schema targets, or an existing `NamedSchemas`.
-        spec: Keys for the ``{"schema": ..., "payload": ...}`` form. Defaults to the
-            existing spec, or to `NamedSchemaSpec()`.
-        options: Pydantic options applied to every schema. An existing
-            `NamedSchemas` is rebuilt with them.
+        request: Named targets, Pydantic options and discriminator keys.
 
     Raises:
         SchemaError: If *targets* is empty, a name is invalid, or a target cannot be
             introspected.
     """
+    targets, options, spec = request.target, request.options, request.spec
     if isinstance(targets, NamedSchemas):
         if options is None:
             return (
@@ -128,14 +130,16 @@ def inspect_named_schemas(
             )
         return NamedSchemas(
             {
-                name: inspect_schema(info, options=options)
+                name: inspect_schema(
+                    SchemaRequest(target=info, options=options)
+                )
                 for name, info in targets.schemas.items()
             },
             spec or targets.spec,
         )
     return NamedSchemas(
         {
-            name: inspect_schema(target, options=options)
+            name: inspect_schema(SchemaRequest(target=target, options=options))
             for name, target in targets.items()
         },
         spec or NamedSchemaSpec(),

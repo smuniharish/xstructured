@@ -5,12 +5,29 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
+from pydantic import BaseModel, ConfigDict, Field
+
 from xstructured._scan import OUTSIDE, scan_for_delimiter
 from xstructured.core.errors import LimitExceededError
 
 from .spec import EnvelopeSpec
 
-__all__ = ["EnvelopeScanner", "EnvelopeState", "ScanEvent"]
+__all__ = [
+    "EnvelopeScanner",
+    "EnvelopeScannerRequest",
+    "EnvelopeState",
+    "ScanEvent",
+]
+
+
+class EnvelopeScannerRequest(BaseModel):
+    """Envelope delimiters and character limits for an incremental scanner."""
+
+    model_config = ConfigDict(strict=True, frozen=True, extra="forbid")
+
+    spec: EnvelopeSpec = Field(default_factory=EnvelopeSpec)
+    max_envelope_chars: int = Field(default=1_000_000, gt=0)
+    max_payload_chars: int = Field(default=1_000_000, gt=0)
 
 
 class EnvelopeState(StrEnum):
@@ -60,26 +77,17 @@ class EnvelopeScanner:
     released unchanged.
 
     Args:
-        spec: The envelope delimiters. Defaults to ``<xstructured>`` / ``</xstructured>``.
-        max_envelope_chars: Maximum envelope length, delimiters included.
-        max_payload_chars: Maximum payload length.
+        request: Envelope delimiters and character limits.
 
     Raises:
         ValueError: If a limit is not positive.
     """
 
-    def __init__(
-        self,
-        spec: EnvelopeSpec | None = None,
-        *,
-        max_envelope_chars: int = 1_000_000,
-        max_payload_chars: int = 1_000_000,
-    ) -> None:
-        if max_envelope_chars < 1 or max_payload_chars < 1:
-            raise ValueError("Envelope limits must be positive")
-        self._spec = spec or EnvelopeSpec()
-        self._max_envelope_chars = max_envelope_chars
-        self._max_payload_chars = max_payload_chars
+    def __init__(self, request: EnvelopeScannerRequest | None = None) -> None:
+        options = request if request is not None else EnvelopeScannerRequest()
+        self._spec = options.spec
+        self._max_envelope_chars = options.max_envelope_chars
+        self._max_payload_chars = options.max_payload_chars
         self._state = EnvelopeState.SEEKING_START
         self._buffer = ""
         self._offset = 0

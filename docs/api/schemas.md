@@ -1,5 +1,15 @@
 # Schemas
 
+::: xstructured.SchemaRequest
+
+::: xstructured.NamedSchemaRequest
+
+::: xstructured.InstructionRequest
+
+::: xstructured.CanonicalSchemaRequest
+
+::: xstructured.FingerprintRequest
+
 ::: xstructured.inspect_schema
 
 ::: xstructured.SchemaInfo

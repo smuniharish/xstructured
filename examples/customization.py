@@ -30,6 +30,8 @@ from xstructured import (
     NamedSchemas,
     Observation,
     Observer,
+    ParserRequest,
+    RunnableRequest,
     SchemaInfo,
     SchemaOptions,
     with_xstructured_output,
@@ -106,12 +108,15 @@ async def main() -> None:
     banner("Customized wrapper")
     async with chat_model(SCRIPTED_REPLY) as model:
         scheduler = with_xstructured_output(
-            model,
-            Meeting,
-            renderer=HouseStyleRenderer(),
-            schema_options=SchemaOptions(extra="forbid"),
-            observer=PrintedMetrics(),
-            name="scheduler",
+            RunnableRequest(
+                runnable=model,
+                parser=ParserRequest(
+                    target=Meeting, schema_options=SchemaOptions(extra="forbid")
+                ),
+                renderer=HouseStyleRenderer(),
+                observer=PrintedMetrics(),
+                name="scheduler",
+            )
         )
         result = await scheduler.ainvoke(
             [

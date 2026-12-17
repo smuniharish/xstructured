@@ -1,5 +1,7 @@
 # Agent middleware
 
+::: xstructured.agents.MiddlewareRequest
+
 Requires the `agents` extra: `pip install "xstructured[agents]"`.
 
 ::: xstructured.agents.XStructuredMiddleware

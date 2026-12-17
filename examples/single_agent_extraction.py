@@ -17,7 +17,8 @@ from langchain_core.tools import tool
 from pydantic import BaseModel
 
 from _shared import banner, chat_model
-from xstructured.agents import XStructuredMiddleware
+from xstructured import ParserRequest
+from xstructured.agents import MiddlewareRequest, XStructuredMiddleware
 
 LOOKUP = AIMessage(
     content="",
@@ -63,7 +64,11 @@ async def main() -> None:
                 "You extract contact details from messages. Look up the "
                 "company of every person you find."
             ),
-            middleware=[XStructuredMiddleware(ContactInfo)],
+            middleware=[
+                XStructuredMiddleware(
+                    MiddlewareRequest(parser=ParserRequest(target=ContactInfo))
+                )
+            ],
         )
         state = await agent.ainvoke({"messages": [("human", REQUEST)]})
 

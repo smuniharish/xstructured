@@ -23,6 +23,7 @@ immediately. A recovery candidate that is too long or too deep only fails that c
 from pydantic import BaseModel
 
 from xstructured import LimitExceededError, ParserConfig, StructuredParser
+from xstructured import ParseRequest, ParserRequest
 
 
 class Event(BaseModel):
@@ -30,23 +31,25 @@ class Event(BaseModel):
 
 
 parser = StructuredParser(
-    Event,
-    config=ParserConfig(
-        max_input_chars=10_000,
-        max_envelope_chars=5_000,
-        max_payload_chars=4_000,
-        max_nesting_depth=16,
-    ),
+    ParserRequest(
+        target=Event,
+        config=ParserConfig(
+            max_input_chars=10_000,
+            max_envelope_chars=5_000,
+            max_payload_chars=4_000,
+            max_nesting_depth=16,
+        ),
+    )
 )
 
 try:
-    parser.parse("x" * 20_000)
+    parser.parse(ParseRequest(text="x" * 20_000))
 except LimitExceededError as error:
     assert error.limit == "max_input_chars"
     assert error.maximum == 10_000
 ```
 
-`with_xstructured_output(..., parser_config=...)` uses the same configuration; the wrapper
+`RunnableRequest(parser=ParserRequest(target=..., config=...), runnable=...)` uses the same configuration; the wrapper
 always requires an envelope.
 
 ## RecoveryConfig
@@ -60,13 +63,17 @@ always requires an envelope.
 
 ```python
 from xstructured import ParseError, RecoveryConfig
+from xstructured import ParseRequest, ParserRequest
 
 exact = StructuredParser(
-    Event, config=ParserConfig(recovery=RecoveryConfig(enabled=False))
+    ParserRequest(
+        target=Event,
+        config=ParserConfig(recovery=RecoveryConfig(enabled=False)),
+    )
 )
 
 try:
-    exact.parse('Sure: {"name": "deploy"}')
+    exact.parse(ParseRequest(text='Sure: {"name": "deploy"}'))
 except ParseError as error:
     print(error)  # Invalid JSON: Expecting value: line 1 column 1 (char 0)
 ```
@@ -102,6 +109,7 @@ xstructured exactly as it does with Pydantic directly. Every entry point takes i
 from pydantic import ValidationInfo, field_validator
 
 from xstructured import SchemaOptions
+from xstructured import ParseRequest, ParserRequest
 
 
 class Order(BaseModel):
@@ -117,24 +125,33 @@ class Order(BaseModel):
 
 
 orders = StructuredParser(
-    Order,
-    schema_options=SchemaOptions(
-        strict=True, extra="forbid", context={"max_quantity": 10}
-    ),
+    ParserRequest(
+        target=Order,
+        schema_options=SchemaOptions(
+            strict=True, extra="forbid", context={"max_quantity": 10}
+        ),
+    )
 )
 
-assert orders.parse('{"sku": "A-1", "quantity": 3}').value.quantity == 3
+assert (
+    orders.parse(
+        ParseRequest(text='{"sku": "A-1", "quantity": 3}')
+    ).value.quantity
+    == 3
+)
 try:
-    orders.parse('{"sku": "A-1", "quantity": 30}')
+    orders.parse(ParseRequest(text='{"sku": "A-1", "quantity": 30}'))
 except ParseError as error:
     assert "over the limit" in str(error)
 try:
-    orders.parse('{"sku": "A-1", "quantity": 3, "note": "rush"}')
+    orders.parse(
+        ParseRequest(text='{"sku": "A-1", "quantity": 3, "note": "rush"}')
+    )
 except ParseError as error:
     assert "note" in str(error)
 ```
 
-A context passed for one call replaces the default: `parser.parse(text, context=...)`,
+A context passed for one call replaces the default: `parser.parse(ParseRequest(text=text, context=...))`,
 or `CONTEXT_KEY` in the run config for the wrapper, output parser, and middleware.
 
 ## Choosing limits

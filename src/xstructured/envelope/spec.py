@@ -5,15 +5,28 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from pydantic import BaseModel, ConfigDict, Field
+
 from xstructured.core.errors import EnvelopeError
 
-__all__ = ["NAME_PATTERN", "EnvelopeSpec"]
+__all__ = ["NAME_PATTERN", "EnvelopeSpec", "EnvelopeWrapRequest"]
 
 NAME_PATTERN = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 """Allowed characters and length for schema and envelope names."""
 
 _FORBIDDEN = ('"', "\\")
 _TAG = re.compile(r"<[^<>]+>")
+
+
+class EnvelopeWrapRequest(BaseModel):
+    """Payload and optional schema name to wrap in an envelope."""
+
+    model_config = ConfigDict(
+        strict=True, frozen=True, extra="forbid", hide_input_in_errors=True
+    )
+
+    payload: str = Field(repr=False)
+    name: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,7 +90,11 @@ class EnvelopeSpec:
             raise EnvelopeError(f"Invalid envelope name {name!r}")
         return f'{self.named_prefix}{name}">'
 
-    def wrap(self, payload: str, *, name: str | None = None) -> str:
-        """Wrap *payload* in this envelope, optionally as the envelope named *name*."""
-        start = self.start if name is None else self.named_start(name)
-        return f"{start}{payload}{self.end}"
+    def wrap(self, request: EnvelopeWrapRequest) -> str:
+        """Wrap a payload in this envelope, optionally with a schema name."""
+        start = (
+            self.start
+            if request.name is None
+            else self.named_start(request.name)
+        )
+        return f"{start}{request.payload}{self.end}"

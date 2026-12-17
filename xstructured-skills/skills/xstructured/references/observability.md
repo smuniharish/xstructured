@@ -43,18 +43,23 @@ global tracer provider unless you pass `tracer_provider=`.
 ```python
 from xstructured import with_xstructured_output
 from xstructured.otel import OpenTelemetryObserver
+from xstructured import ParserRequest, RunnableRequest
 
 
 def traced(model, schema):
     return with_xstructured_output(
-        model, schema, observer=OpenTelemetryObserver()
+        RunnableRequest(
+            runnable=model,
+            parser=ParserRequest(target=schema),
+            observer=OpenTelemetryObserver(),
+        )
     )
 ```
 
 - One span per call, named `xstructured <operation>`, carrying the
   attributes above plus `xstructured.operation`. Success sets status `OK`.
-- A failure sets status `ERROR`, records the exception, and sets
-  `error.type` to its class name (for example `ParseError`). A cancellation
+- A failure sets status `ERROR` and records the exception type (for example
+  `ParseError`), not its message or stack trace. A cancellation
   sets `xstructured.cancelled` and leaves the status unset.
 - Configure the SDK and exporter (for example
   `opentelemetry-exporter-otlp` with `OTEL_EXPORTER_OTLP_ENDPOINT`) in the

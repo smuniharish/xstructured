@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 
 from xstructured.contracts import RecoveryStrategy
+from xstructured.core.config import RecoveryConfig
 from xstructured.parser.recovery import ConservativeRecovery
 
 
@@ -14,8 +15,10 @@ def recovery_candidates(
 ) -> list[str]:
     return list(
         ConservativeRecovery(
-            strip_markdown_fences=strip_markdown_fences,
-            strip_surrounding_text=strip_surrounding_text,
+            RecoveryConfig(
+                strip_markdown_fences=strip_markdown_fences,
+                strip_surrounding_text=strip_surrounding_text,
+            )
         ).candidates(text)
     )
 
@@ -68,7 +71,7 @@ def test_brackets_in_the_wrong_order_produce_no_candidate() -> None:
 
 
 def test_strategy_is_a_recovery_strategy_with_a_readable_repr() -> None:
-    strategy = ConservativeRecovery(strip_markdown_fences=False)
+    strategy = ConservativeRecovery(RecoveryConfig(strip_markdown_fences=False))
 
     assert isinstance(strategy, RecoveryStrategy)
     assert repr(strategy) == (

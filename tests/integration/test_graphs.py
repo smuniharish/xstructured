@@ -7,7 +7,10 @@ from langchain_core.messages import HumanMessage
 
 from tests.support import Answer
 from xstructured import (
+    MessageExtractorRequest,
     MessageTextExtractor,
+    ParserRequest,
+    RunnableRequest,
     StreamEventKind,
     with_xstructured_output,
 )
@@ -21,7 +24,11 @@ def graph(*responses: str) -> Any:
 
 
 async def test_graphs_are_invoked_with_instructions_in_their_state() -> None:
-    wrapper = with_xstructured_output(graph(VALID), Answer)
+    wrapper = with_xstructured_output(
+        RunnableRequest(
+            runnable=graph(VALID), parser=ParserRequest(target=Answer)
+        )
+    )
 
     result = await wrapper.ainvoke({"messages": [HumanMessage("q")]})
 
@@ -32,7 +39,13 @@ async def test_graphs_are_invoked_with_instructions_in_their_state() -> None:
 
 async def test_graphs_stream_model_tokens() -> None:
     wrapper = with_xstructured_output(
-        graph(VALID), Answer, extractor=MessageTextExtractor(nodes=["model"])
+        RunnableRequest(
+            runnable=graph(VALID),
+            parser=ParserRequest(target=Answer),
+            extractor=MessageTextExtractor(
+                MessageExtractorRequest(nodes=("model",))
+            ),
+        )
     )
 
     events = [e async for e in wrapper.astream({"messages": [("human", "q")]})]
@@ -45,7 +58,11 @@ async def test_graphs_stream_model_tokens() -> None:
 
 
 def test_explicit_stream_modes_are_kept() -> None:
-    wrapper = with_xstructured_output(graph(VALID), Answer)
+    wrapper = with_xstructured_output(
+        RunnableRequest(
+            runnable=graph(VALID), parser=ParserRequest(target=Answer)
+        )
+    )
 
     results = list(
         wrapper.transform(

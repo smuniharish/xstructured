@@ -17,6 +17,7 @@ from xstructured.core.config import RepairConfig
 from xstructured.core.errors import ParseError, RecoveryError, RepairError
 from xstructured.core.result import ParseResult
 from xstructured.parser.parser import StructuredParser
+from xstructured.parser.request import ParseRequest
 
 __all__ = ["DefaultRepairPrompt", "Repairer"]
 
@@ -112,7 +113,9 @@ class Repairer[T]:
             )
             current_text = self._extractor.text(response)
             try:
-                parsed = self._parser.parse(current_text, context=context)
+                parsed = self._parser.parse(
+                    ParseRequest(text=current_text, context=context)
+                )
             except ParseError as exc:
                 failures.append(str(exc))
                 current_error = exc
@@ -141,7 +144,9 @@ class Repairer[T]:
             )
             current_text = self._extractor.text(response)
             try:
-                parsed = self._parser.parse(current_text, context=context)
+                parsed = self._parser.parse(
+                    ParseRequest(text=current_text, context=context)
+                )
             except ParseError as exc:
                 failures.append(str(exc))
                 current_error = exc

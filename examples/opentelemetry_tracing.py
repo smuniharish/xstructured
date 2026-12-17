@@ -33,7 +33,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
 from pydantic import BaseModel
 
 from _shared import banner, chat_model
-from xstructured import with_xstructured_output
+from xstructured import ParserRequest, RunnableRequest, with_xstructured_output
 from xstructured.otel import OpenTelemetryObserver
 
 SCRIPTED_REPLY = (
@@ -63,10 +63,12 @@ async def main() -> None:
 
     async with chat_model(SCRIPTED_REPLY) as model:
         router = with_xstructured_output(
-            model,
-            Routing,
-            observer=OpenTelemetryObserver(tracer_provider=provider),
-            name="ticket-router",
+            RunnableRequest(
+                runnable=model,
+                parser=ParserRequest(target=Routing),
+                observer=OpenTelemetryObserver(tracer_provider=provider),
+                name="ticket-router",
+            )
         )
         with tracer.start_as_current_span("route ticket"):
             result = await router.ainvoke(

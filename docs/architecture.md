@@ -24,7 +24,7 @@ never loads their optional dependencies.
 
 ## Request lifecycle
 
-![Request lifecycle](assets/diagrams/request-lifecycle.png){ .diagram width="656" }
+![Request lifecycle](assets/diagrams/request-lifecycle.png){ .diagram width="689" }
 
 The wrapper adds schema instructions to the request and runs the supplied
 Runnable. It then extracts the response and validates it against the Pydantic

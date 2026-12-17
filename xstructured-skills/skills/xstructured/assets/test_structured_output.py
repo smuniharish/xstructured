@@ -19,11 +19,14 @@ from pydantic import BaseModel, Field
 
 from xstructured import (
     ParseError,
+    ParserRequest,
     RepairConfig,
+    RunnableRequest,
     StreamEventKind,
     XStructuredRunnable,
     with_xstructured_output,
 )
+from xstructured.agents import MiddlewareRequest
 from xstructured.testing import ScriptedChatModel
 
 
@@ -51,12 +54,16 @@ def make_triage(
     """Build the wrapper exactly as the application does."""
     if repair:
         return with_xstructured_output(
-            model,
-            Ticket,
-            repair=model,
-            repair_config=RepairConfig(max_attempts=1),
+            RunnableRequest(
+                runnable=model,
+                parser=ParserRequest(target=Ticket),
+                repair=model,
+                repair_config=RepairConfig(max_attempts=1),
+            )
         )
-    return with_xstructured_output(model, Ticket)
+    return with_xstructured_output(
+        RunnableRequest(runnable=model, parser=ParserRequest(target=Ticket))
+    )
 
 
 def test_returns_prose_and_a_validated_value() -> None:
@@ -129,7 +136,13 @@ def test_agent_middleware_keeps_tools_and_validates_the_final_answer() -> None:
         VALID,
     )
     agent = agents.create_agent(
-        model, tools=[owner], middleware=[XStructuredMiddleware(Ticket)]
+        model,
+        tools=[owner],
+        middleware=[
+            XStructuredMiddleware(
+                MiddlewareRequest(parser=ParserRequest(target=Ticket))
+            )
+        ],
     )
     state = asyncio.run(
         agent.ainvoke({"messages": [("human", "Checkout is down")]})

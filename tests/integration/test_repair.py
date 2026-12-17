@@ -11,9 +11,11 @@ from xstructured import (
     LimitExceededError,
     ParseError,
     ParserConfig,
+    ParserRequest,
     RecoveryError,
     RepairConfig,
     RepairError,
+    RunnableRequest,
     with_xstructured_output,
 )
 
@@ -23,13 +25,21 @@ FIXED = '<xstructured>{"value": 42}</xstructured>'
 
 def test_repair_is_never_called_unless_configured() -> None:
     with pytest.raises(RecoveryError):
-        with_xstructured_output(reply(MALFORMED), Answer).invoke("q")
+        with_xstructured_output(
+            RunnableRequest(
+                runnable=reply(MALFORMED), parser=ParserRequest(target=Answer)
+            )
+        ).invoke("q")
 
 
 def test_repair_fixes_a_response_recovery_could_not() -> None:
     repair = Recorder(FIXED)
     wrapper = with_xstructured_output(
-        reply(MALFORMED), Answer, repair=RunnableLambda(repair)
+        RunnableRequest(
+            runnable=reply(MALFORMED),
+            parser=ParserRequest(target=Answer),
+            repair=RunnableLambda(repair),
+        )
     )
 
     result = wrapper.invoke("q")
@@ -48,7 +58,11 @@ def test_repair_fixes_a_response_recovery_could_not() -> None:
 
 def test_repair_accepts_message_output() -> None:
     wrapper = with_xstructured_output(
-        reply(MALFORMED), Answer, repair=reply(AIMessage(content=FIXED))
+        RunnableRequest(
+            runnable=reply(MALFORMED),
+            parser=ParserRequest(target=Answer),
+            repair=reply(AIMessage(content=FIXED)),
+        )
     )
 
     assert wrapper.invoke("q").structured == Answer(value=42)
@@ -59,10 +73,12 @@ def test_repair_retries_with_the_latest_failure_then_gives_up() -> None:
         "<xstructured>{value: 1}</xstructured>", "still no envelope"
     )
     wrapper = with_xstructured_output(
-        reply(MALFORMED),
-        Answer,
-        repair=RunnableLambda(repair),
-        repair_config=RepairConfig(max_attempts=3),
+        RunnableRequest(
+            runnable=reply(MALFORMED),
+            parser=ParserRequest(target=Answer),
+            repair=RunnableLambda(repair),
+            repair_config=RepairConfig(max_attempts=3),
+        )
     )
 
     with pytest.raises(RepairError) as excinfo:
@@ -85,10 +101,12 @@ def test_repair_can_be_disabled_by_configuration() -> None:
         raise AssertionError("repair must not run")
 
     wrapper = with_xstructured_output(
-        reply(MALFORMED),
-        Answer,
-        repair=RunnableLambda(must_not_run),
-        repair_config=RepairConfig(enabled=False),
+        RunnableRequest(
+            runnable=reply(MALFORMED),
+            parser=ParserRequest(target=Answer),
+            repair=RunnableLambda(must_not_run),
+            repair_config=RepairConfig(enabled=False),
+        )
     )
 
     with pytest.raises(RecoveryError):
@@ -100,10 +118,13 @@ def test_limit_violations_are_never_repaired() -> None:
         raise AssertionError("repair must not run")
 
     wrapper = with_xstructured_output(
-        reply("x" * 50),
-        Answer,
-        parser_config=ParserConfig(max_input_chars=10),
-        repair=RunnableLambda(must_not_run),
+        RunnableRequest(
+            runnable=reply("x" * 50),
+            parser=ParserRequest(
+                target=Answer, config=ParserConfig(max_input_chars=10)
+            ),
+            repair=RunnableLambda(must_not_run),
+        )
     )
 
     with pytest.raises(LimitExceededError):
@@ -113,7 +134,11 @@ def test_limit_violations_are_never_repaired() -> None:
 def test_valid_responses_never_touch_the_repair_runnable() -> None:
     repair = Recorder(FIXED)
     wrapper = with_xstructured_output(
-        reply(FIXED), Answer, repair=RunnableLambda(repair)
+        RunnableRequest(
+            runnable=reply(FIXED),
+            parser=ParserRequest(target=Answer),
+            repair=RunnableLambda(repair),
+        )
     )
 
     assert not wrapper.invoke("q").repaired
@@ -123,9 +148,11 @@ def test_valid_responses_never_touch_the_repair_runnable() -> None:
 async def test_async_repair() -> None:
     repair = Recorder(FIXED)
     wrapper = with_xstructured_output(
-        reply(MALFORMED),
-        Answer,
-        repair=RunnableLambda(repair.__call__, afunc=repair.acall),
+        RunnableRequest(
+            runnable=reply(MALFORMED),
+            parser=ParserRequest(target=Answer),
+            repair=RunnableLambda(repair.__call__, afunc=repair.acall),
+        )
     )
 
     result = await wrapper.ainvoke("q")
@@ -137,9 +164,11 @@ async def test_async_repair() -> None:
 async def test_async_repair_gives_up_after_the_budget() -> None:
     repair = Recorder("nope")
     wrapper = with_xstructured_output(
-        reply(MALFORMED),
-        Answer,
-        repair=RunnableLambda(repair.__call__, afunc=repair.acall),
+        RunnableRequest(
+            runnable=reply(MALFORMED),
+            parser=ParserRequest(target=Answer),
+            repair=RunnableLambda(repair.__call__, afunc=repair.acall),
+        )
     )
 
     with pytest.raises(RepairError):
@@ -148,7 +177,11 @@ async def test_async_repair_gives_up_after_the_budget() -> None:
 
 def test_repair_also_applies_inside_composed_streams() -> None:
     wrapper = with_xstructured_output(
-        reply(MALFORMED), Answer, repair=reply(FIXED)
+        RunnableRequest(
+            runnable=reply(MALFORMED),
+            parser=ParserRequest(target=Answer),
+            repair=reply(FIXED),
+        )
     )
     chain = wrapper | RunnableLambda(lambda result: result.repaired)
 
@@ -157,7 +190,11 @@ def test_repair_also_applies_inside_composed_streams() -> None:
 
 async def test_repair_also_applies_inside_composed_async_streams() -> None:
     wrapper = with_xstructured_output(
-        reply(MALFORMED), Answer, repair=reply(FIXED)
+        RunnableRequest(
+            runnable=reply(MALFORMED),
+            parser=ParserRequest(target=Answer),
+            repair=reply(FIXED),
+        )
     )
     chain = wrapper | RunnableLambda(lambda result: result.repaired)
 

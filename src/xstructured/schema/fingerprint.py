@@ -4,15 +4,32 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping
 from typing import Any
 
 from ._resolve import resolve_schema, strip_annotations
-from .introspection import SchemaInfo, SchemaTarget
-from .named import NamedSchemas, NamedSchemaTargets
-from .options import SchemaOptions
+from .introspection import SchemaInfo
+from .named import NamedSchemas
+from .options import SchemaRequest
 
-__all__ = ["canonical_schema_json", "fingerprint_schema"]
+__all__ = [
+    "CanonicalSchemaRequest",
+    "FingerprintRequest",
+    "canonical_schema_json",
+    "fingerprint_schema",
+]
+
+
+class CanonicalSchemaRequest(SchemaRequest):
+    """Select the schema and whether its canonical JSON keeps annotations."""
+
+    include_metadata: bool = False
+
+
+class FingerprintRequest(CanonicalSchemaRequest):
+    """Canonical schema settings plus a fixed-length digest algorithm."""
+
+    algorithm: str = "sha256"
+
 
 # JSON Schema annotation keywords: they document a schema without changing which
 # instances are valid.
@@ -30,29 +47,17 @@ _ANNOTATIONS = frozenset(
 )
 
 
-def canonical_schema_json(
-    target: SchemaTarget
-    | SchemaInfo
-    | NamedSchemaTargets
-    | NamedSchemas
-    | Mapping[str, Any],
-    *,
-    include_metadata: bool = False,
-    options: SchemaOptions | None = None,
-) -> str:
+def canonical_schema_json(request: CanonicalSchemaRequest) -> str:
     """Return a stable, compact JSON serialization of a schema.
 
     Args:
-        target: A schema target, a `SchemaInfo`, named schema targets, `NamedSchemas`,
-            or a JSON Schema document.
-        include_metadata: Keep annotation keywords such as ``title``, ``description``,
-            ``default`` and ``examples``. By default they are removed, so documentation
-            changes do not change the result.
-        options: Pydantic options used to generate the JSON Schema of Pydantic targets.
+        request: Schema target, options and annotation policy.
 
     Raises:
         SchemaError: If *target* cannot be introspected.
     """
+    target, options = request.target, request.options
+    include_metadata = request.include_metadata
     keywords = frozenset() if include_metadata else _ANNOTATIONS
     resolved = resolve_schema(target, options=options)
     document: Any
@@ -79,17 +84,7 @@ def canonical_schema_json(
     )
 
 
-def fingerprint_schema(
-    target: SchemaTarget
-    | SchemaInfo
-    | NamedSchemaTargets
-    | NamedSchemas
-    | Mapping[str, Any],
-    *,
-    algorithm: str = "sha256",
-    include_metadata: bool = False,
-    options: SchemaOptions | None = None,
-) -> str:
+def fingerprint_schema(request: FingerprintRequest) -> str:
     """Hash a schema's canonical JSON (see `canonical_schema_json`).
 
     Two schemas that differ only in annotations such as titles and descriptions, or in
@@ -97,11 +92,7 @@ def fingerprint_schema(
     constraints, or required fields changes it.
 
     Args:
-        target: A schema target, a `SchemaInfo`, named schema targets, `NamedSchemas`,
-            or a JSON Schema document.
-        algorithm: A fixed-length `hashlib` algorithm name.
-        include_metadata: Include annotation keywords in the hash.
-        options: Pydantic options used to generate the JSON Schema of Pydantic targets.
+        request: Schema target, canonicalization settings and digest algorithm.
 
     Returns:
         The hexadecimal digest.
@@ -110,6 +101,7 @@ def fingerprint_schema(
         ValueError: If *algorithm* is unavailable or has a variable-length digest.
         SchemaError: If *target* cannot be introspected.
     """
+    algorithm = request.algorithm
     try:
         hasher = hashlib.new(algorithm)
     except ValueError as exc:
@@ -118,9 +110,5 @@ def fingerprint_schema(
         raise ValueError(
             f"Variable-length digest algorithm {algorithm!r} is not supported"
         )
-    hasher.update(
-        canonical_schema_json(
-            target, include_metadata=include_metadata, options=options
-        ).encode()
-    )
+    hasher.update(canonical_schema_json(request).encode())
     return hasher.hexdigest()

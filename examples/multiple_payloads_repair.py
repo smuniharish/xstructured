@@ -16,7 +16,12 @@ from typing import Literal
 from pydantic import BaseModel
 
 from _shared import banner, chat_model, is_live
-from xstructured import RepairConfig, with_xstructured_output
+from xstructured import (
+    ParserRequest,
+    RepairConfig,
+    RunnableRequest,
+    with_xstructured_output,
+)
 
 INVALID_REPLY = (
     "Two findings and one action.\n"
@@ -58,11 +63,14 @@ async def main() -> None:
         chat_model(REPAIRED_REPLY) as scripted_repair,
     ):
         chain = with_xstructured_output(
-            model,
-            {"finding": Finding, "action": Action},
-            multiple=True,
-            repair=model if is_live() else scripted_repair,
-            repair_config=RepairConfig(max_attempts=2),
+            RunnableRequest(
+                runnable=model,
+                parser=ParserRequest(
+                    target={"finding": Finding, "action": Action}, multiple=True
+                ),
+                repair=model if is_live() else scripted_repair,
+                repair_config=RepairConfig(max_attempts=2),
+            )
         )
         result = await chain.ainvoke(
             "Review this incident: checkout failures rose after the release, "

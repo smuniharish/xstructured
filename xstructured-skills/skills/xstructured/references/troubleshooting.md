@@ -21,7 +21,7 @@ message, so the message is safe to log.
 | --- | --- | --- |
 | `TypeError: Cannot add xstructured instructions to input of type dict...` | A prompt-template input (a plain dict) reached the wrapper with injection on. | Use `XStructuredOutputParser` at the end of the chain, or `inject_instructions=False` with `wrapper.instructions` in the template. |
 | `TypeError: The wrapped Runnable must return str, BaseMessage, or a state mapping with a 'messages' key, not ...` | The Runnable returns something else. | Return a message, or pass `extractor=` an `OutputTextExtractor` subclass. |
-| `TypeError: The output's 'messages' contain no AI message` | The graph returned a state without an AI reply. | Check the graph's last node; set `MessageTextExtractor(messages_key=...)` if the key differs. |
+| `TypeError: The output's 'messages' contain no AI message` | The graph returned a state without an AI reply. | Check the graph's last node; set `MessageTextExtractor(MessageExtractorRequest(messages_key=...))` if the key differs. |
 | `ParseError: No complete <xstructured>...</xstructured> envelope was found` | The model ignored or never received the instructions. | Check `wrapper.instructions` reaches the model, keep `inject_instructions=True`, or add bounded repair. |
 | `RecoveryError: No recovery candidate is valid JSON matching the schema (N tried): ...` | The JSON is invalid or fails validation; `error.failures` lists one reason per candidate. | Read the failure, describe fields with `Field(description=...)`, or add repair. Do not loosen the schema. |
 | `LimitExceededError: ... exceeds the configured limit of N characters` | The response is larger than a limit; `error.limit` names it. | Investigate; raise the limit only for legitimate sizes. |

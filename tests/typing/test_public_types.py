@@ -9,7 +9,10 @@ from pydantic import TypeAdapter
 
 from tests.support import Answer
 from xstructured import (
+    ParseRequest,
     ParseResult,
+    ParserRequest,
+    RunnableRequest,
     StreamEvent,
     StructuredParser,
     XStructuredResult,
@@ -25,55 +28,93 @@ def respond(question: str) -> str:
 
 
 def test_parser_value_types_follow_the_schema() -> None:
-    assert_type(StructuredParser(Answer), StructuredParser[Answer])
     assert_type(
-        StructuredParser(Answer, multiple=True), StructuredParser[list[Answer]]
+        StructuredParser(ParserRequest(target=Answer)), StructuredParser[Answer]
     )
-    assert_type(StructuredParser(TypeAdapter(int)), StructuredParser[int])
     assert_type(
-        StructuredParser(TypeAdapter(int), multiple=True),
+        StructuredParser(ParserRequest(target=Answer, multiple=True)),
+        StructuredParser[list[Answer]],
+    )
+    assert_type(
+        StructuredParser(ParserRequest(target=TypeAdapter(int))),
+        StructuredParser[int],
+    )
+    assert_type(
+        StructuredParser(ParserRequest(target=TypeAdapter(int), multiple=True)),
         StructuredParser[list[int]],
     )
     assert_type(
-        StructuredParser({"answer": Answer}, multiple_envelopes=True),
+        StructuredParser(
+            ParserRequest(target={"answer": Answer}, multiple_envelopes=True)
+        ),
         StructuredParser[dict[str, Any]],
     )
-    assert_type(StructuredParser({"answer": Answer}), StructuredParser[Any])
     assert_type(
-        StructuredParser(Answer).parse('{"value": 1}'), ParseResult[Answer]
+        StructuredParser(ParserRequest(target={"answer": Answer})),
+        StructuredParser[Any],
+    )
+    assert_type(
+        StructuredParser(ParserRequest(target=Answer)).parse(
+            ParseRequest(text='{"value": 1}')
+        ),
+        ParseResult[Answer],
     )
 
 
 def test_wrapper_types_follow_the_input_and_schema() -> None:
     runnable = RunnableLambda(respond)
 
-    wrapper = with_xstructured_output(runnable, Answer)
+    wrapper = with_xstructured_output(
+        RunnableRequest(runnable=runnable, parser=ParserRequest(target=Answer))
+    )
     assert_type(wrapper, XStructuredRunnable[str, Answer])
     assert_type(wrapper.invoke("q"), XStructuredResult[Answer])
     assert_type(wrapper.invoke("q").structured, Answer)
     assert_type(next(iter(wrapper.stream("q"))), StreamEvent[Answer])
 
-    many = with_xstructured_output(runnable, Answer, multiple=False)
+    many = with_xstructured_output(
+        RunnableRequest(
+            runnable=runnable,
+            parser=ParserRequest(target=Answer, multiple=False),
+        )
+    )
     assert_type(many, XStructuredRunnable[str, Answer])
     assert_type(
         with_xstructured_output(
-            RunnableLambda(lambda _: "<xstructured>[]</xstructured>"),
-            Answer,
-            multiple=True,
+            RunnableRequest(
+                runnable=RunnableLambda(
+                    lambda _: "<xstructured>[]</xstructured>"
+                ),
+                parser=ParserRequest(target=Answer, multiple=True),
+            )
         ),
         XStructuredRunnable[Any, list[Answer]],
     )
     assert_type(
-        with_xstructured_output(runnable, TypeAdapter(int)),
+        with_xstructured_output(
+            RunnableRequest(
+                runnable=runnable, parser=ParserRequest(target=TypeAdapter(int))
+            )
+        ),
         XStructuredRunnable[str, int],
     )
     assert_type(
         with_xstructured_output(
-            runnable, {"answer": Answer}, multiple_envelopes=True
+            RunnableRequest(
+                runnable=runnable,
+                parser=ParserRequest(
+                    target={"answer": Answer}, multiple_envelopes=True
+                ),
+            )
         ),
         XStructuredRunnable[str, dict[str, Any]],
     )
     assert_type(
-        with_xstructured_output(runnable, {"answer": Answer}),
+        with_xstructured_output(
+            RunnableRequest(
+                runnable=runnable,
+                parser=ParserRequest(target={"answer": Answer}),
+            )
+        ),
         XStructuredRunnable[str, Any],
     )

@@ -10,22 +10,20 @@ from langchain_core.outputs import ChatGeneration, Generation
 from langchain_core.runnables.config import ensure_config
 from pydantic import PrivateAttr
 
-from xstructured.contracts import (
-    InstructionRenderer,
-    JsonDecoder,
-    RecoveryStrategy,
-)
-from xstructured.core.config import ParserConfig
 from xstructured.core.result import XStructuredResult
-from xstructured.envelope.spec import EnvelopeSpec
 from xstructured.parser.parser import StructuredParser
-from xstructured.schema.fingerprint import fingerprint_schema
-from xstructured.schema.instructions import schema_instructions
-from xstructured.schema.introspection import SchemaInfo, SchemaTarget
-from xstructured.schema.named import NamedSchemas, NamedSchemaTargets
-from xstructured.schema.options import SchemaOptions
+from xstructured.parser.request import ParseRequest
+from xstructured.schema.fingerprint import (
+    FingerprintRequest,
+    fingerprint_schema,
+)
+from xstructured.schema.instructions import (
+    InstructionRequest,
+    schema_instructions,
+)
 
 from ._shared import build_result, remove_spans, validation_context
+from .request import OutputParserRequest, _enveloped_parser_request
 
 __all__ = ["XStructuredOutputParser"]
 
@@ -39,15 +37,7 @@ class XStructuredOutputParser(BaseOutputParser[XStructuredResult[Any]]):
     Parsing is CPU-bound, so `ainvoke` parses on the event loop without a thread.
 
     Args:
-        schema: A schema target, a `SchemaInfo`, or named schemas.
-        envelope: Envelope delimiters. Defaults to ``<xstructured>`` / ``</xstructured>``.
-        parser_config: Limits and recovery settings. An envelope is always required.
-        multiple: Expect a JSON array of values.
-        multiple_envelopes: Expect one named envelope per applicable named schema.
-        schema_options: Pydantic configuration and JSON Schema generation options.
-        renderer: An `InstructionRenderer` for the format instructions.
-        recovery: A `RecoveryStrategy` choosing the substrings tried as JSON.
-        decoder: A `JsonDecoder` for each candidate.
+        request: Parser configuration and format instruction renderer.
 
     Example:
         ```python
@@ -55,8 +45,9 @@ class XStructuredOutputParser(BaseOutputParser[XStructuredResult[Any]]):
 
         from langchain_core.prompts import ChatPromptTemplate
         from pydantic import BaseModel
-        from xstructured import XStructuredOutputParser
+        from xstructured import OutputParserRequest, XStructuredOutputParser
         from xstructured.testing import ScriptedChatModel
+        from xstructured.parser.request import ParserRequest
 
 
         class Contact(BaseModel):
@@ -64,7 +55,9 @@ class XStructuredOutputParser(BaseOutputParser[XStructuredResult[Any]]):
             email: str
 
 
-        parser = XStructuredOutputParser(Contact)
+        parser = XStructuredOutputParser(
+            OutputParserRequest(parser=ParserRequest(target=Contact))
+        )
         prompt = ChatPromptTemplate.from_messages(
             [("system", "{format_instructions}"), ("human", "{text}")]
         ).partial(format_instructions=parser.get_format_instructions())
@@ -93,42 +86,22 @@ class XStructuredOutputParser(BaseOutputParser[XStructuredResult[Any]]):
     _instructions: str = PrivateAttr()
     _fingerprint: str = PrivateAttr()
 
-    def __init__(
-        self,
-        schema: SchemaTarget | SchemaInfo | NamedSchemaTargets | NamedSchemas,
-        *,
-        envelope: EnvelopeSpec | None = None,
-        parser_config: ParserConfig | None = None,
-        multiple: bool = False,
-        multiple_envelopes: bool = False,
-        schema_options: SchemaOptions | None = None,
-        renderer: InstructionRenderer | None = None,
-        recovery: RecoveryStrategy | None = None,
-        decoder: JsonDecoder | None = None,
-    ) -> None:
+    def __init__(self, request: OutputParserRequest[Any]) -> None:
         super().__init__()
-        envelope = envelope or EnvelopeSpec()
-        config = parser_config or ParserConfig()
-        if not config.require_envelope:
-            config = config.model_copy(update={"require_envelope": True})
-        self._parser = StructuredParser(
-            schema,
-            config=config,
-            envelope=envelope,
-            multiple=multiple,
-            multiple_envelopes=multiple_envelopes,
-            schema_options=schema_options,
-            recovery=recovery,
-            decoder=decoder,
-        )
+        options, envelope = _enveloped_parser_request(request.parser)
+        self._parser: StructuredParser[Any] = StructuredParser(options)
         self._instructions = schema_instructions(
-            self._parser.schema,
-            envelope=envelope,
-            multiple=multiple,
-            multiple_envelopes=multiple_envelopes,
-            renderer=renderer,
+            InstructionRequest(
+                target=self._parser.schema,
+                envelope=envelope,
+                multiple=options.multiple,
+                multiple_envelopes=options.multiple_envelopes,
+                renderer=request.renderer,
+            )
         )
-        self._fingerprint = fingerprint_schema(self._parser.schema)
+        self._fingerprint = fingerprint_schema(
+            FingerprintRequest(target=self._parser.schema)
+        )
 
     @property
     def parser(self) -> StructuredParser[Any]:
@@ -196,7 +169,7 @@ class XStructuredOutputParser(BaseOutputParser[XStructuredResult[Any]]):
     def _parse(self, text: str, raw: Any) -> XStructuredResult[Any]:
         started = perf_counter()
         parsed = self._parser.parse(
-            text, context=validation_context(ensure_config())
+            ParseRequest(text=text, context=validation_context(ensure_config()))
         )
         return build_result(
             fingerprint=self._fingerprint,

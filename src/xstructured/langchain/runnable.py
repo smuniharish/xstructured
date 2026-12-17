@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 from collections.abc import AsyncIterator, Callable, Iterator, Mapping
 from time import perf_counter
-from typing import Any, Literal, cast, overload
+from typing import Any, cast
 
 from langchain_core.callbacks import (
     AsyncCallbackManagerForChainRun,
@@ -13,31 +13,29 @@ from langchain_core.callbacks import (
 )
 from langchain_core.runnables import Runnable, RunnableConfig
 from langchain_core.runnables.config import patch_config
-from pydantic import TypeAdapter
 
 from xstructured.contracts import (
     AttributeValue,
     InstructionInjector,
-    InstructionRenderer,
-    JsonDecoder,
     Observation,
     Observer,
     OutputTextExtractor,
-    RecoveryStrategy,
-    RepairPromptBuilder,
-    require_instance,
 )
-from xstructured.core.config import ParserConfig, RepairConfig
+from xstructured.core.config import RepairConfig
 from xstructured.core.errors import LimitExceededError, ParseError
 from xstructured.core.result import ParseResult, XStructuredResult
 from xstructured.envelope.spec import EnvelopeSpec
 from xstructured.parser.parser import StructuredParser
-from xstructured.schema.fingerprint import fingerprint_schema
-from xstructured.schema.instructions import schema_instructions
-from xstructured.schema.introspection import SchemaInfo, SchemaTarget
-from xstructured.schema.named import NamedSchemas, NamedSchemaTargets
-from xstructured.schema.options import SchemaOptions
-from xstructured.streaming.decoder import StreamDecoder
+from xstructured.parser.request import ParseRequest
+from xstructured.schema.fingerprint import (
+    FingerprintRequest,
+    fingerprint_schema,
+)
+from xstructured.schema.instructions import (
+    InstructionRequest,
+    schema_instructions,
+)
+from xstructured.streaming.decoder import StreamDecoder, StreamRequest
 from xstructured.streaming.events import StreamEvent, StreamEventKind
 
 from ._messages import (
@@ -53,6 +51,7 @@ from ._shared import (
     result_attributes,
     validation_context,
 )
+from .request import RunnableRequest, _enveloped_parser_request
 
 __all__ = ["XStructuredRunnable", "with_xstructured_output"]
 
@@ -83,127 +82,63 @@ class XStructuredRunnable[InputT, T](Runnable[InputT, XStructuredResult[T]]):
     validation context for one call.
 
     Args:
-        runnable: A Runnable whose output is a string, a `BaseMessage`, or a state
-            mapping with messages.
-        schema: A schema target, a `SchemaInfo`, or named schemas.
-        envelope: Envelope delimiters. Defaults to ``<xstructured>`` / ``</xstructured>``.
-        parser_config: Limits and recovery settings. An envelope is always required.
-        multiple: Expect a JSON array of values.
-        multiple_envelopes: Expect one named envelope per applicable named schema.
-        inject_instructions: Add the instructions to the input. Disable it to place
-            `instructions` in your own prompt.
-        repair: Optional Runnable asked to correct responses that fail validation.
-        repair_config: Bounds for *repair*.
-        schema_options: Pydantic configuration and JSON Schema generation options.
-        renderer: Renders the instructions (default `DefaultInstructionRenderer`).
-        injector: Adds the instructions to the input (default
-            `MessageInstructionInjector`).
-        extractor: Reads response text from outputs and stream chunks (default
-            `MessageTextExtractor`).
-        recovery: Chooses the substrings tried as JSON (default
-            `ConservativeRecovery` built from *parser_config*).
-        decoder: Decodes each candidate (default `StrictJsonDecoder`).
-        repair_prompt: Builds the input of *repair* (default `DefaultRepairPrompt`).
-        observer: Receives one observation per call, for telemetry.
-        name: The run name shown in traces.
+        request: Runnable, parser configuration, prompting and repair settings.
 
     Raises:
         ValueError: If repair options are given without *repair*, or options conflict.
-        TypeError: If an extension point does not subclass its base class.
         SchemaError: If the schema is invalid.
         EnvelopeError: If the envelope cannot express the requested mode.
     """
 
-    def __init__(
-        self,
-        runnable: Runnable[InputT, Any],
-        schema: SchemaTarget | SchemaInfo | NamedSchemaTargets | NamedSchemas,
-        *,
-        envelope: EnvelopeSpec | None = None,
-        parser_config: ParserConfig | None = None,
-        multiple: bool = False,
-        multiple_envelopes: bool = False,
-        inject_instructions: bool = True,
-        repair: Runnable[Any, Any] | None = None,
-        repair_config: RepairConfig | None = None,
-        schema_options: SchemaOptions | None = None,
-        renderer: InstructionRenderer | None = None,
-        injector: InstructionInjector | None = None,
-        extractor: OutputTextExtractor | None = None,
-        recovery: RecoveryStrategy | None = None,
-        decoder: JsonDecoder | None = None,
-        repair_prompt: RepairPromptBuilder | None = None,
-        observer: Observer | None = None,
-        name: str | None = None,
-    ) -> None:
-        if repair is None and (
-            repair_config is not None or repair_prompt is not None
-        ):
-            raise ValueError(
-                "repair_config and repair_prompt require a repair Runnable"
-            )
-        envelope = envelope or EnvelopeSpec()
-        config = parser_config or ParserConfig()
-        if not config.require_envelope:
-            config = config.model_copy(update={"require_envelope": True})
-        parser: StructuredParser[T] = StructuredParser(
-            schema,
-            config=config,
-            envelope=envelope,
-            multiple=multiple,
-            multiple_envelopes=multiple_envelopes,
-            schema_options=schema_options,
-            recovery=recovery,
-            decoder=decoder,
-        )
-        self.name = name
-        self._runnable = runnable
+    def __init__(self, request: RunnableRequest[InputT, T]) -> None:
+        options, envelope = _enveloped_parser_request(request.parser)
+        parser: StructuredParser[T] = StructuredParser(options)
+        self.name = request.name
+        self._runnable = request.runnable
         self._parser = parser
         self._envelope = envelope
         self._instructions = schema_instructions(
-            parser.schema,
-            envelope=envelope,
-            multiple=multiple,
-            multiple_envelopes=multiple_envelopes,
-            renderer=renderer,
+            InstructionRequest(
+                target=parser.schema,
+                envelope=envelope,
+                multiple=options.multiple,
+                multiple_envelopes=options.multiple_envelopes,
+                renderer=request.renderer,
+            )
         )
-        self._schema_fingerprint = fingerprint_schema(parser.schema)
-        self._inject_instructions = inject_instructions
+        self._schema_fingerprint = fingerprint_schema(
+            FingerprintRequest(target=parser.schema)
+        )
+        self._inject_instructions = request.inject_instructions
         self._injector = (
             MessageInstructionInjector()
-            if injector is None
-            else require_instance(injector, InstructionInjector, "injector")
+            if request.injector is None
+            else request.injector
         )
         self._extractor = (
             MessageTextExtractor()
-            if extractor is None
-            else require_instance(extractor, OutputTextExtractor, "extractor")
+            if request.extractor is None
+            else request.extractor
         )
-        self._observer = (
-            None
-            if observer is None
-            else require_instance(observer, Observer, "observer")
-        )
+        self._observer = request.observer
         self._attributes: Mapping[str, AttributeValue] = {
             "xstructured.name": self.get_name(),
             "xstructured.schema_fingerprint": self._schema_fingerprint,
-            "xstructured.multiple": multiple,
-            "xstructured.multiple_envelopes": multiple_envelopes,
+            "xstructured.multiple": options.multiple,
+            "xstructured.multiple_envelopes": options.multiple_envelopes,
         }
         self._repairer: Repairer[T] | None = (
             None
-            if repair is None
+            if request.repair is None
             else Repairer(
                 parser,
-                repair,
-                repair_config or RepairConfig(),
+                request.repair,
+                request.repair_config or RepairConfig(),
                 self._instructions,
                 prompt=(
                     DefaultRepairPrompt()
-                    if repair_prompt is None
-                    else require_instance(
-                        repair_prompt, RepairPromptBuilder, "repair_prompt"
-                    )
+                    if request.repair_prompt is None
+                    else request.repair_prompt
                 ),
                 extractor=self._extractor,
             )
@@ -518,7 +453,11 @@ class XStructuredRunnable[InputT, T](Runnable[InputT, XStructuredResult[T]]):
         return observe(self._observer, operation, self._attributes)
 
     def _stream_decoder(self, config: RunnableConfig) -> StreamDecoder[T]:
-        return StreamDecoder(self._parser, context=validation_context(config))
+        return StreamDecoder(
+            StreamRequest(
+                parser=self._parser, context=validation_context(config)
+            )
+        )
 
     def _stream_kwargs(self, kwargs: dict[str, Any]) -> dict[str, Any]:
         if "stream_mode" in kwargs or not _is_graph(self._runnable):
@@ -540,7 +479,9 @@ class XStructuredRunnable[InputT, T](Runnable[InputT, XStructuredResult[T]]):
         started = perf_counter()
         context = validation_context(config)
         try:
-            parsed = self._parser.parse(raw_text, context=context)
+            parsed = self._parser.parse(
+                ParseRequest(text=raw_text, context=context)
+            )
         except ParseError as error:
             repairer = self._repairable(error)
             repair_config = patch_config(
@@ -564,7 +505,9 @@ class XStructuredRunnable[InputT, T](Runnable[InputT, XStructuredResult[T]]):
         started = perf_counter()
         context = validation_context(config)
         try:
-            parsed = self._parser.parse(raw_text, context=context)
+            parsed = self._parser.parse(
+                ParseRequest(text=raw_text, context=context)
+            )
         except ParseError as error:
             repairer = self._repairable(error)
             repair_config = patch_config(
@@ -628,253 +571,11 @@ class XStructuredRunnable[InputT, T](Runnable[InputT, XStructuredResult[T]]):
         )
 
 
-@overload
-def with_xstructured_output[InputT, S](
-    runnable: Runnable[InputT, Any],
-    schema: type[S],
-    *,
-    envelope: EnvelopeSpec | None = None,
-    parser_config: ParserConfig | None = None,
-    multiple: Literal[False] = False,
-    multiple_envelopes: Literal[False] = False,
-    inject_instructions: bool = True,
-    repair: Runnable[Any, Any] | None = None,
-    repair_config: RepairConfig | None = None,
-    schema_options: SchemaOptions | None = None,
-    renderer: InstructionRenderer | None = None,
-    injector: InstructionInjector | None = None,
-    extractor: OutputTextExtractor | None = None,
-    recovery: RecoveryStrategy | None = None,
-    decoder: JsonDecoder | None = None,
-    repair_prompt: RepairPromptBuilder | None = None,
-    observer: Observer | None = None,
-    name: str | None = None,
-) -> XStructuredRunnable[InputT, S]: ...
-
-
-@overload
-def with_xstructured_output[InputT, S](
-    runnable: Runnable[InputT, Any],
-    schema: type[S],
-    *,
-    envelope: EnvelopeSpec | None = None,
-    parser_config: ParserConfig | None = None,
-    multiple: Literal[True],
-    multiple_envelopes: Literal[False] = False,
-    inject_instructions: bool = True,
-    repair: Runnable[Any, Any] | None = None,
-    repair_config: RepairConfig | None = None,
-    schema_options: SchemaOptions | None = None,
-    renderer: InstructionRenderer | None = None,
-    injector: InstructionInjector | None = None,
-    extractor: OutputTextExtractor | None = None,
-    recovery: RecoveryStrategy | None = None,
-    decoder: JsonDecoder | None = None,
-    repair_prompt: RepairPromptBuilder | None = None,
-    observer: Observer | None = None,
-    name: str | None = None,
-) -> XStructuredRunnable[InputT, list[S]]: ...
-
-
-@overload
-def with_xstructured_output[InputT, S](
-    runnable: Runnable[InputT, Any],
-    schema: TypeAdapter[S],
-    *,
-    envelope: EnvelopeSpec | None = None,
-    parser_config: ParserConfig | None = None,
-    multiple: Literal[False] = False,
-    multiple_envelopes: Literal[False] = False,
-    inject_instructions: bool = True,
-    repair: Runnable[Any, Any] | None = None,
-    repair_config: RepairConfig | None = None,
-    schema_options: SchemaOptions | None = None,
-    renderer: InstructionRenderer | None = None,
-    injector: InstructionInjector | None = None,
-    extractor: OutputTextExtractor | None = None,
-    recovery: RecoveryStrategy | None = None,
-    decoder: JsonDecoder | None = None,
-    repair_prompt: RepairPromptBuilder | None = None,
-    observer: Observer | None = None,
-    name: str | None = None,
-) -> XStructuredRunnable[InputT, S]: ...
-
-
-@overload
-def with_xstructured_output[InputT, S](
-    runnable: Runnable[InputT, Any],
-    schema: TypeAdapter[S],
-    *,
-    envelope: EnvelopeSpec | None = None,
-    parser_config: ParserConfig | None = None,
-    multiple: Literal[True],
-    multiple_envelopes: Literal[False] = False,
-    inject_instructions: bool = True,
-    repair: Runnable[Any, Any] | None = None,
-    repair_config: RepairConfig | None = None,
-    schema_options: SchemaOptions | None = None,
-    renderer: InstructionRenderer | None = None,
-    injector: InstructionInjector | None = None,
-    extractor: OutputTextExtractor | None = None,
-    recovery: RecoveryStrategy | None = None,
-    decoder: JsonDecoder | None = None,
-    repair_prompt: RepairPromptBuilder | None = None,
-    observer: Observer | None = None,
-    name: str | None = None,
-) -> XStructuredRunnable[InputT, list[S]]: ...
-
-
-@overload
-def with_xstructured_output[InputT](
-    runnable: Runnable[InputT, Any],
-    schema: NamedSchemaTargets | NamedSchemas,
-    *,
-    envelope: EnvelopeSpec | None = None,
-    parser_config: ParserConfig | None = None,
-    multiple: Literal[False] = False,
-    multiple_envelopes: Literal[True],
-    inject_instructions: bool = True,
-    repair: Runnable[Any, Any] | None = None,
-    repair_config: RepairConfig | None = None,
-    schema_options: SchemaOptions | None = None,
-    renderer: InstructionRenderer | None = None,
-    injector: InstructionInjector | None = None,
-    extractor: OutputTextExtractor | None = None,
-    recovery: RecoveryStrategy | None = None,
-    decoder: JsonDecoder | None = None,
-    repair_prompt: RepairPromptBuilder | None = None,
-    observer: Observer | None = None,
-    name: str | None = None,
-) -> XStructuredRunnable[InputT, dict[str, Any]]: ...
-
-
-@overload
-def with_xstructured_output[InputT](
-    runnable: Runnable[InputT, Any],
-    schema: SchemaTarget | SchemaInfo | NamedSchemaTargets | NamedSchemas,
-    *,
-    envelope: EnvelopeSpec | None = None,
-    parser_config: ParserConfig | None = None,
-    multiple: bool = False,
-    multiple_envelopes: bool = False,
-    inject_instructions: bool = True,
-    repair: Runnable[Any, Any] | None = None,
-    repair_config: RepairConfig | None = None,
-    schema_options: SchemaOptions | None = None,
-    renderer: InstructionRenderer | None = None,
-    injector: InstructionInjector | None = None,
-    extractor: OutputTextExtractor | None = None,
-    recovery: RecoveryStrategy | None = None,
-    decoder: JsonDecoder | None = None,
-    repair_prompt: RepairPromptBuilder | None = None,
-    observer: Observer | None = None,
-    name: str | None = None,
-) -> XStructuredRunnable[InputT, Any]: ...
-
-
-def with_xstructured_output[InputT](
-    runnable: Runnable[InputT, Any],
-    schema: SchemaTarget | SchemaInfo | NamedSchemaTargets | NamedSchemas,
-    *,
-    envelope: EnvelopeSpec | None = None,
-    parser_config: ParserConfig | None = None,
-    multiple: bool = False,
-    multiple_envelopes: bool = False,
-    inject_instructions: bool = True,
-    repair: Runnable[Any, Any] | None = None,
-    repair_config: RepairConfig | None = None,
-    schema_options: SchemaOptions | None = None,
-    renderer: InstructionRenderer | None = None,
-    injector: InstructionInjector | None = None,
-    extractor: OutputTextExtractor | None = None,
-    recovery: RecoveryStrategy | None = None,
-    decoder: JsonDecoder | None = None,
-    repair_prompt: RepairPromptBuilder | None = None,
-    observer: Observer | None = None,
-    name: str | None = None,
-) -> XStructuredRunnable[InputT, Any]:
-    """Wrap a Runnable so its output is validated against a Pydantic schema.
-
-    Args:
-        runnable: A chat model, chain, LangGraph graph, agent, or any Runnable whose
-            output is a string, a `BaseMessage`, or a state mapping with messages.
-        schema: A model class, `TypeAdapter`, or annotation; or named schemas as a
-            mapping of names to targets.
-        envelope: Envelope delimiters. Defaults to ``<xstructured>`` / ``</xstructured>``.
-        parser_config: Limits and recovery settings. An envelope is always required.
-        multiple: Expect a JSON array; `XStructuredResult.structured` is a list.
-        multiple_envelopes: Expect one named envelope per applicable named schema;
-            `XStructuredResult.structured` is a dict keyed by name.
-        inject_instructions: Add the schema instructions to each input. When disabled,
-            include `XStructuredRunnable.instructions` in your own prompt.
-        repair: Optional Runnable asked to correct responses that fail validation, after
-            conservative recovery. It is never called unless supplied.
-        repair_config: Bounds for *repair* (default: one attempt).
-        schema_options: Pydantic configuration and JSON Schema generation options.
-        renderer: An `InstructionRenderer` for the instructions.
-        injector: An `InstructionInjector` that adds instructions to the input.
-        extractor: An `OutputTextExtractor` that reads outputs and stream chunks.
-        recovery: A `RecoveryStrategy` choosing the substrings tried as JSON.
-        decoder: A `JsonDecoder` for each candidate.
-        repair_prompt: A `RepairPromptBuilder` for the input of *repair*.
-        observer: An `Observer` receiving one observation per call.
-        name: The run name shown in traces.
-
-    Returns:
-        An `XStructuredRunnable`.
-
-    Raises:
-        ValueError: If options conflict.
-        TypeError: If an extension point does not subclass its base class.
-        SchemaError: If the schema is invalid.
-        EnvelopeError: If the envelope cannot express the requested mode.
-
-    Example:
-        ```python
-        import asyncio
-
-        from langchain.chat_models import init_chat_model
-        from pydantic import BaseModel
-        from xstructured import with_xstructured_output
-
-
-        class Contact(BaseModel):
-            name: str
-            email: str
-
-
-        async def main() -> None:
-            model = init_chat_model("openai:gpt-5-mini")
-            extractor = with_xstructured_output(model, Contact)
-            result = await extractor.ainvoke(
-                "Reach Priya Shah at priya@example.com."
-            )
-            print(result.structured, result.content)
-
-
-        asyncio.run(main())
-        ```
-    """
-    return XStructuredRunnable(
-        runnable,
-        schema,
-        envelope=envelope,
-        parser_config=parser_config,
-        multiple=multiple,
-        multiple_envelopes=multiple_envelopes,
-        inject_instructions=inject_instructions,
-        repair=repair,
-        repair_config=repair_config,
-        schema_options=schema_options,
-        renderer=renderer,
-        injector=injector,
-        extractor=extractor,
-        recovery=recovery,
-        decoder=decoder,
-        repair_prompt=repair_prompt,
-        observer=observer,
-        name=name,
-    )
+def with_xstructured_output[InputT, T](
+    request: RunnableRequest[InputT, T],
+) -> XStructuredRunnable[InputT, T]:
+    """Wrap a Runnable with schema instructions and validated structured output."""
+    return XStructuredRunnable(request)
 
 
 def _is_graph(runnable: Runnable[Any, Any]) -> bool:

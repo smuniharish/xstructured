@@ -11,6 +11,7 @@ from langchain.chat_models import init_chat_model
 from pydantic import BaseModel
 
 from xstructured import with_xstructured_output
+from xstructured import ParserRequest, RunnableRequest
 
 
 class Summary(BaseModel):
@@ -19,7 +20,10 @@ class Summary(BaseModel):
 
 
 summarize = with_xstructured_output(
-    init_chat_model("openai:gpt-5-mini"), Summary
+    RunnableRequest(
+        runnable=init_chat_model("openai:gpt-5-mini"),
+        parser=ParserRequest(target=Summary),
+    )
 )
 
 
@@ -47,8 +51,11 @@ template and end the chain with `XStructuredOutputParser`:
 from langchain_core.prompts import ChatPromptTemplate
 
 from xstructured import XStructuredOutputParser
+from xstructured import OutputParserRequest, ParserRequest
 
-parser = XStructuredOutputParser(Summary)
+parser = XStructuredOutputParser(
+    OutputParserRequest(parser=ParserRequest(target=Summary))
+)
 prompt = ChatPromptTemplate.from_messages(
     [("system", "Summarize.\n{format}"), ("human", "{text}")]
 ).partial(format=parser.get_format_instructions())
@@ -57,7 +64,7 @@ chain = prompt | init_chat_model("openai:gpt-5-mini") | parser
 ```
 
 The parser returns an `XStructuredResult` and has no repair; wrap the
-template chain with `with_xstructured_output(..., inject_instructions=False)`
+template chain with `RunnableRequest(..., inject_instructions=False)`
 and include `wrapper.instructions` in the template when repair is needed.
 
 ## Agents and Deep Agents
@@ -71,13 +78,18 @@ from langchain.agents import create_agent
 
 from xstructured import RepairConfig
 from xstructured.agents import XStructuredMiddleware
+from xstructured.agents import MiddlewareRequest
+from xstructured import ParserRequest
 
 agent = create_agent(
     "openai:gpt-5-mini",
     tools=[],
     middleware=[
         XStructuredMiddleware(
-            Summary, repair_config=RepairConfig(max_attempts=1)
+            MiddlewareRequest(
+                parser=ParserRequest(target=Summary),
+                repair_config=RepairConfig(max_attempts=1),
+            )
         )
     ],
 )
@@ -90,12 +102,12 @@ agent = create_agent(
 - With `repair_config`, the agent's own model is asked to correct an invalid
   final answer; only the repaired message is kept. A repair reply that calls
   tools counts as a failed attempt.
-- `create_deep_agent(..., middleware=[XStructuredMiddleware(Schema)])` works
+- `create_deep_agent(..., middleware=[XStructuredMiddleware(MiddlewareRequest(...))])` works
   the same way.
 - `create_agent(response_format=...)` is the alternative when only the value
   is needed and the provider supports native structured output.
 
-Wrapping a compiled agent with `with_xstructured_output(agent, Schema)` also
+Wrapping a compiled agent with `with_xstructured_output(RunnableRequest(runnable=agent, parser=...))` also
 works: the wrapper injects into `{"messages": [...]}` and reads the last AI
 message of the returned state. Use it to get protocol stream events for the
 whole agent; use the middleware when the value belongs in the agent state.
@@ -114,7 +126,7 @@ async def triage(state: State) -> dict[str, Ticket]:
 The wrapper is a traced Runnable, so it appears as a child run of the node,
 and `stream_mode="messages"` still streams the model's tokens. To read the
 text of only some nodes in a `messages` stream, pass
-`extractor=MessageTextExtractor(nodes={"writer"})`.
+`extractor=MessageTextExtractor(MessageExtractorRequest(nodes=("writer",)))`.
 
 ## Validation context
 

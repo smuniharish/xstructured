@@ -9,7 +9,7 @@ from pydantic import BaseModel, PydanticUserError, TypeAdapter
 
 from xstructured.core.errors import SchemaError
 
-from .options import SchemaOptions
+from .options import SchemaOptions, SchemaRequest
 
 __all__ = ["UNSET", "SchemaInfo", "SchemaTarget", "inspect_schema"]
 
@@ -63,21 +63,19 @@ class SchemaInfo:
         )
 
 
-def inspect_schema(
-    target: SchemaTarget | SchemaInfo, *, options: SchemaOptions | None = None
-) -> SchemaInfo:
+def inspect_schema(request: SchemaRequest) -> SchemaInfo:
     """Resolve *target* to a `SchemaInfo`.
 
     A `SchemaInfo` is returned unchanged when *options* is omitted, and rebuilt
     from its target otherwise.
 
     Args:
-        target: A model class, `TypeAdapter`, annotation, or `SchemaInfo`.
-        options: Pydantic options for the adapter, validation, and JSON Schema.
+        request: Schema target and Pydantic options.
 
     Raises:
         SchemaError: If Pydantic cannot build a validator or JSON Schema for *target*.
     """
+    target, options = request.target, request.options
     if isinstance(target, SchemaInfo):
         if options is None:
             return target

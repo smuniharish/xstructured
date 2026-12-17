@@ -17,7 +17,12 @@ from langchain_core.prompts import ChatPromptTemplate
 from pydantic import BaseModel, ValidationInfo, field_validator
 
 from _shared import banner, chat_model
-from xstructured import CONTEXT_KEY, XStructuredOutputParser
+from xstructured import (
+    CONTEXT_KEY,
+    OutputParserRequest,
+    ParserRequest,
+    XStructuredOutputParser,
+)
 
 SCRIPTED_REPLY = (
     "The invoice is from Northwind and is payable in euros.\n"
@@ -45,7 +50,9 @@ class Invoice(BaseModel):
 
 
 async def main() -> None:
-    parser = XStructuredOutputParser(Invoice)
+    parser = XStructuredOutputParser(
+        OutputParserRequest(parser=ParserRequest(target=Invoice))
+    )
     prompt = ChatPromptTemplate.from_messages(
         [
             ("system", "You read invoices.\n\n{format_instructions}"),

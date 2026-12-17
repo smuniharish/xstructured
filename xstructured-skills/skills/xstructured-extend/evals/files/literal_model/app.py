@@ -6,7 +6,12 @@ xstructured wrapper rejects all three with RecoveryError.
 
 from pydantic import BaseModel
 
-from xstructured import XStructuredRunnable, with_xstructured_output
+from xstructured import (
+    ParserRequest,
+    RunnableRequest,
+    XStructuredRunnable,
+    with_xstructured_output,
+)
 from xstructured.testing import ScriptedChatModel
 
 REPLIES = [
@@ -22,7 +27,9 @@ class Decision(BaseModel):
 
 
 def make_wrapper(model: ScriptedChatModel) -> XStructuredRunnable:
-    return with_xstructured_output(model, Decision)
+    return with_xstructured_output(
+        RunnableRequest(runnable=model, parser=ParserRequest(target=Decision))
+    )
 
 
 model = ScriptedChatModel.of(*REPLIES)

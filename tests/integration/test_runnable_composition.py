@@ -12,7 +12,12 @@ from langchain_core.runnables import (
 )
 
 from tests.support import Answer, ChunkRunnable, Recorder, reply
-from xstructured import XStructuredResult, with_xstructured_output
+from xstructured import (
+    ParserRequest,
+    RunnableRequest,
+    XStructuredResult,
+    with_xstructured_output,
+)
 
 ENVELOPED = 'Hi <xstructured>{"value": 4}</xstructured>'
 
@@ -23,7 +28,10 @@ def structured(result: XStructuredResult[Answer]) -> Answer:
 
 def test_downstream_steps_get_the_invoke_result_when_streaming() -> None:
     chain = with_xstructured_output(
-        ChunkRunnable([ENVELOPED]), Answer
+        RunnableRequest(
+            runnable=ChunkRunnable([ENVELOPED]),
+            parser=ParserRequest(target=Answer),
+        )
     ) | RunnableLambda(structured)
 
     assert chain.invoke("q") == Answer(value=4)
@@ -34,7 +42,10 @@ async def test_downstream_steps_get_the_invoke_result_when_async_streaming() -> 
     None
 ):
     chain = with_xstructured_output(
-        ChunkRunnable([ENVELOPED]), Answer
+        RunnableRequest(
+            runnable=ChunkRunnable([ENVELOPED]),
+            parser=ParserRequest(target=Answer),
+        )
     ) | RunnableLambda(structured)
 
     assert await chain.ainvoke("q") == Answer(value=4)
@@ -43,11 +54,14 @@ async def test_downstream_steps_get_the_invoke_result_when_async_streaming() -> 
 
 def test_streaming_named_envelopes_inside_a_chain_is_supported() -> None:
     wrapper = with_xstructured_output(
-        ChunkRunnable(
-            ['<xstructured name="answer">{"value": 2}</xstructured>']
-        ),
-        {"answer": Answer},
-        multiple_envelopes=True,
+        RunnableRequest(
+            runnable=ChunkRunnable(
+                ['<xstructured name="answer">{"value": 2}</xstructured>']
+            ),
+            parser=ParserRequest(
+                target={"answer": Answer}, multiple_envelopes=True
+            ),
+        )
     )
 
     [result] = list(
@@ -62,7 +76,12 @@ def test_prompt_templates_compose_with_the_wrapper() -> None:
     prompt = ChatPromptTemplate.from_messages(
         [("system", "You are terse."), ("human", "{question}")]
     )
-    chain = prompt | with_xstructured_output(RunnableLambda(recorder), Answer)
+    chain = prompt | with_xstructured_output(
+        RunnableRequest(
+            runnable=RunnableLambda(recorder),
+            parser=ParserRequest(target=Answer),
+        )
+    )
 
     result = chain.invoke({"question": "What is four?"})
 
@@ -79,7 +98,11 @@ def test_streamed_upstream_chunks_are_folded_into_one_input() -> None:
 
     recorder = Recorder(ENVELOPED)
     chain = RunnableGenerator(upstream) | with_xstructured_output(
-        RunnableLambda(recorder), Answer, inject_instructions=False
+        RunnableRequest(
+            runnable=RunnableLambda(recorder),
+            parser=ParserRequest(target=Answer),
+            inject_instructions=False,
+        )
     )
 
     assert [r.structured for r in chain.stream("q")] == [Answer(value=4)]
@@ -93,7 +116,11 @@ async def test_async_upstream_chunks_are_folded_into_one_input() -> None:
 
     recorder = Recorder(ENVELOPED)
     chain = RunnableGenerator(upstream) | with_xstructured_output(
-        RunnableLambda(recorder), Answer, inject_instructions=False
+        RunnableRequest(
+            runnable=RunnableLambda(recorder),
+            parser=ParserRequest(target=Answer),
+            inject_instructions=False,
+        )
     )
 
     assert [r.structured async for r in chain.astream("q")] == [Answer(value=4)]
@@ -107,7 +134,11 @@ def test_unaddable_upstream_chunks_keep_the_last_chunk() -> None:
 
     recorder = Recorder(ENVELOPED)
     chain = RunnableGenerator(upstream) | with_xstructured_output(
-        RunnableLambda(recorder), Answer, inject_instructions=False
+        RunnableRequest(
+            runnable=RunnableLambda(recorder),
+            parser=ParserRequest(target=Answer),
+            inject_instructions=False,
+        )
     )
 
     list(chain.stream("q"))
@@ -120,7 +151,9 @@ def test_empty_upstream_streams_produce_no_result() -> None:
         yield from ()
 
     chain = RunnableGenerator(upstream) | with_xstructured_output(
-        reply(ENVELOPED), Answer
+        RunnableRequest(
+            runnable=reply(ENVELOPED), parser=ParserRequest(target=Answer)
+        )
     )
 
     assert list(chain.stream("q")) == []
@@ -132,14 +165,20 @@ async def test_empty_async_upstream_streams_produce_no_result() -> None:
             yield item
 
     chain = RunnableGenerator(upstream) | with_xstructured_output(
-        reply(ENVELOPED), Answer
+        RunnableRequest(
+            runnable=reply(ENVELOPED), parser=ParserRequest(target=Answer)
+        )
     )
 
     assert [item async for item in chain.astream("q")] == []
 
 
 def test_parallel_retry_fallback_and_config_bindings() -> None:
-    wrapper = with_xstructured_output(reply(ENVELOPED), Answer)
+    wrapper = with_xstructured_output(
+        RunnableRequest(
+            runnable=reply(ENVELOPED), parser=ParserRequest(target=Answer)
+        )
+    )
     parallel = RunnableParallel(first=wrapper, second=wrapper)
 
     assert parallel.invoke("q")["first"].structured == Answer(value=4)
@@ -148,7 +187,11 @@ def test_parallel_retry_fallback_and_config_bindings() -> None:
     assert wrapper.with_retry(stop_after_attempt=2).invoke(
         "q"
     ).structured == Answer(value=4)
-    broken = with_xstructured_output(reply("no envelope"), Answer)
+    broken = with_xstructured_output(
+        RunnableRequest(
+            runnable=reply("no envelope"), parser=ParserRequest(target=Answer)
+        )
+    )
     assert broken.with_fallbacks([wrapper]).invoke("q").structured == Answer(
         value=4
     )

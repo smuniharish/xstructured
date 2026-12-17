@@ -5,6 +5,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, TypeGuard
 
+from xstructured.schema.named import NamedSchemaRequest
+from xstructured.schema.options import SchemaRequest
+
 from .introspection import SchemaInfo, SchemaTarget, inspect_schema
 from .named import NamedSchemas, NamedSchemaTargets, inspect_named_schemas
 from .options import SchemaOptions
@@ -72,14 +75,18 @@ def resolve_schema(
     plain ``dict`` for a JSON Schema document. *options* apply to Pydantic targets.
     """
     if isinstance(target, NamedSchemas):
-        return inspect_named_schemas(target, options=options)
+        return inspect_named_schemas(
+            NamedSchemaRequest(target=target, options=options)
+        )
     if isinstance(target, SchemaInfo):
-        return inspect_schema(target, options=options)
+        return inspect_schema(SchemaRequest(target=target, options=options))
     if is_named_targets(target):
-        return inspect_named_schemas(target, options=options)
+        return inspect_named_schemas(
+            NamedSchemaRequest(target=target, options=options)
+        )
     if isinstance(target, Mapping):
         return dict(target)
-    return inspect_schema(target, options=options)
+    return inspect_schema(SchemaRequest(target=target, options=options))
 
 
 def strip_annotations(

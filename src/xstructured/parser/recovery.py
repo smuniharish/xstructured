@@ -7,6 +7,7 @@ from collections.abc import Iterator
 from typing import override
 
 from xstructured.contracts import RecoveryStrategy
+from xstructured.core.config import RecoveryConfig
 
 __all__ = ["ConservativeRecovery"]
 
@@ -25,18 +26,14 @@ class ConservativeRecovery(RecoveryStrategy):
     of surrounding whitespace); JSON syntax is never rewritten.
 
     Args:
-        strip_markdown_fences: Try the body of a whole-text Markdown code fence.
-        strip_surrounding_text: Try the outermost object and array substrings.
+        config: Candidate selection flags. The parser enforces whether recovery
+            is enabled and how many candidates may be tried.
     """
 
-    def __init__(
-        self,
-        *,
-        strip_markdown_fences: bool = True,
-        strip_surrounding_text: bool = True,
-    ) -> None:
-        self.strip_markdown_fences = strip_markdown_fences
-        self.strip_surrounding_text = strip_surrounding_text
+    def __init__(self, config: RecoveryConfig | None = None) -> None:
+        options = config if config is not None else RecoveryConfig()
+        self.strip_markdown_fences = options.strip_markdown_fences
+        self.strip_surrounding_text = options.strip_surrounding_text
 
     def __repr__(self) -> str:
         return (

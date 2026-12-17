@@ -16,7 +16,8 @@ from langchain.agents import create_agent
 from pydantic import BaseModel, Field
 
 from _shared import banner, chat_model
-from xstructured.agents import XStructuredMiddleware
+from xstructured import ParserRequest
+from xstructured.agents import MiddlewareRequest, XStructuredMiddleware
 
 EXTRACTOR_REPLY = (
     "Extracted one transportation expense.\n"
@@ -58,12 +59,20 @@ async def main() -> None:
         extractor = create_agent(
             extractor_model,
             system_prompt="You extract expense claims.",
-            middleware=[XStructuredMiddleware(ExpenseClaim)],
+            middleware=[
+                XStructuredMiddleware(
+                    MiddlewareRequest(parser=ParserRequest(target=ExpenseClaim))
+                )
+            ],
         )
         reviewer = create_agent(
             reviewer_model,
             system_prompt=f"You review expenses. Policy: {POLICY}",
-            middleware=[XStructuredMiddleware(ClaimReview)],
+            middleware=[
+                XStructuredMiddleware(
+                    MiddlewareRequest(parser=ParserRequest(target=ClaimReview))
+                )
+            ],
         )
 
         extracted = await extractor.ainvoke(

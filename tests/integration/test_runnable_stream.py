@@ -9,7 +9,9 @@ from langchain_core.messages import AIMessage, AIMessageChunk
 from tests.support import Answer, ChunkRunnable
 from xstructured import (
     ParseError,
+    ParserRequest,
     RecoveryError,
+    RunnableRequest,
     StreamEvent,
     StreamEventKind,
     XStructuredResult,
@@ -44,7 +46,11 @@ def assert_protocol(
 
 
 def test_stream_yields_ordered_events_and_a_final_result() -> None:
-    wrapper = with_xstructured_output(ChunkRunnable(SPLIT), Answer)
+    wrapper = with_xstructured_output(
+        RunnableRequest(
+            runnable=ChunkRunnable(SPLIT), parser=ParserRequest(target=Answer)
+        )
+    )
 
     result = assert_protocol(list(wrapper.stream("question")))
 
@@ -55,7 +61,11 @@ def test_stream_yields_ordered_events_and_a_final_result() -> None:
 
 
 async def test_astream_matches_stream() -> None:
-    wrapper = with_xstructured_output(ChunkRunnable(SPLIT), Answer)
+    wrapper = with_xstructured_output(
+        RunnableRequest(
+            runnable=ChunkRunnable(SPLIT), parser=ParserRequest(target=Answer)
+        )
+    )
 
     events = [event async for event in wrapper.astream("question")]
 
@@ -78,7 +88,11 @@ def test_message_chunks_are_merged_into_the_raw_message() -> None:
             },
         ),
     ]
-    wrapper = with_xstructured_output(ChunkRunnable(chunks), Answer)
+    wrapper = with_xstructured_output(
+        RunnableRequest(
+            runnable=ChunkRunnable(chunks), parser=ParserRequest(target=Answer)
+        )
+    )
 
     result = assert_protocol(list(wrapper.stream("q")))
 
@@ -94,9 +108,17 @@ def test_chat_model_streams_produce_the_same_result_as_invoke() -> None:
     def model() -> GenericFakeChatModel:
         return GenericFakeChatModel(messages=iter([AIMessage(content=text)]))
 
-    invoked = with_xstructured_output(model(), Answer).invoke("q")
+    invoked = with_xstructured_output(
+        RunnableRequest(runnable=model(), parser=ParserRequest(target=Answer))
+    ).invoke("q")
     streamed = assert_protocol(
-        list(with_xstructured_output(model(), Answer).stream("q"))
+        list(
+            with_xstructured_output(
+                RunnableRequest(
+                    runnable=model(), parser=ParserRequest(target=Answer)
+                )
+            ).stream("q")
+        )
     )
 
     assert streamed.structured == invoked.structured
@@ -105,7 +127,12 @@ def test_chat_model_streams_produce_the_same_result_as_invoke() -> None:
 
 
 def test_stream_requires_a_complete_envelope() -> None:
-    wrapper = with_xstructured_output(ChunkRunnable(["only prose"]), Answer)
+    wrapper = with_xstructured_output(
+        RunnableRequest(
+            runnable=ChunkRunnable(["only prose"]),
+            parser=ParserRequest(target=Answer),
+        )
+    )
 
     with pytest.raises(
         ParseError,
@@ -116,10 +143,15 @@ def test_stream_requires_a_complete_envelope() -> None:
 
 def test_invalid_payloads_fail_when_the_envelope_closes() -> None:
     wrapper = with_xstructured_output(
-        ChunkRunnable(
-            ["Some prose first. ", '<xstructured>{"value": "x"}</xstructured>']
-        ),
-        Answer,
+        RunnableRequest(
+            runnable=ChunkRunnable(
+                [
+                    "Some prose first. ",
+                    '<xstructured>{"value": "x"}</xstructured>',
+                ]
+            ),
+            parser=ParserRequest(target=Answer),
+        )
     )
     stream = wrapper.stream("q")
 
@@ -130,7 +162,12 @@ def test_invalid_payloads_fail_when_the_envelope_closes() -> None:
 
 def test_named_envelopes_cannot_be_streamed_directly() -> None:
     wrapper = with_xstructured_output(
-        ChunkRunnable(["x"]), {"answer": Answer}, multiple_envelopes=True
+        RunnableRequest(
+            runnable=ChunkRunnable(["x"]),
+            parser=ParserRequest(
+                target={"answer": Answer}, multiple_envelopes=True
+            ),
+        )
     )
 
     with pytest.raises(ValueError, match="cannot be streamed"):

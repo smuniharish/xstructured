@@ -35,6 +35,7 @@ from xstructured import (
     with_xstructured_output,
 )
 from xstructured.testing import ScriptedChatModel
+from xstructured import ParserRequest, RunnableRequest
 
 
 class StatusUpdate(BaseModel):
@@ -47,7 +48,12 @@ reply = (
     '<xstructured>{"status": "healthy", "next_step": "Promote to all regions."}'
     "</xstructured>"
 )
-wrapper = with_xstructured_output(ScriptedChatModel.of(reply), StatusUpdate)
+wrapper = with_xstructured_output(
+    RunnableRequest(
+        runnable=ScriptedChatModel.of(reply),
+        parser=ParserRequest(target=StatusUpdate),
+    )
+)
 
 
 async def render(message: str) -> XStructuredResult[StatusUpdate]:
@@ -80,9 +86,13 @@ produce.
 
 ```python
 from langchain_core.runnables import RunnableLambda
+from xstructured import ParserRequest, RunnableRequest
 
 chain = with_xstructured_output(
-    ScriptedChatModel.of(reply), StatusUpdate
+    RunnableRequest(
+        runnable=ScriptedChatModel.of(reply),
+        parser=ParserRequest(target=StatusUpdate),
+    )
 ) | RunnableLambda(lambda result: result.structured.status)
 
 
@@ -104,8 +114,12 @@ provider SDK or a WebSocket:
 
 ```python
 from xstructured import StreamDecoder, StructuredParser
+from xstructured import ParserRequest
+from xstructured import StreamRequest
 
-decoder = StreamDecoder(StructuredParser(StatusUpdate))
+decoder = StreamDecoder(
+    StreamRequest(parser=StructuredParser(ParserRequest(target=StatusUpdate)))
+)
 events = []
 for chunk in [
     "All good. <xstruc",

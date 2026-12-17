@@ -27,22 +27,21 @@ from langchain_core.messages import (
     SystemMessage,
 )
 from langchain_core.runnables.config import ensure_config
+from pydantic import model_validator
+
+from xstructured.parser.request import ParseRequest
+from xstructured.schema.fingerprint import FingerprintRequest
+from xstructured.schema.instructions import InstructionRequest
 
 from .contracts import (
     AttributeValue,
-    InstructionRenderer,
-    JsonDecoder,
     Observation,
-    Observer,
     OutputTextExtractor,
-    RecoveryStrategy,
     RepairPromptBuilder,
-    require_instance,
 )
-from .core.config import ParserConfig, RepairConfig
+from .core.config import RepairConfig
 from .core.errors import LimitExceededError, ParseError
 from .core.result import ParseResult, XStructuredResult
-from .envelope.spec import EnvelopeSpec
 from .langchain._messages import MessageTextExtractor, with_system_instructions
 from .langchain._repair import DefaultRepairPrompt, exhausted_error
 from .langchain._shared import (
@@ -52,14 +51,23 @@ from .langchain._shared import (
     result_attributes,
     validation_context,
 )
+from .langchain.request import _enveloped_parser_request, _IntegrationRequest
 from .parser.parser import StructuredParser
 from .schema.fingerprint import fingerprint_schema
 from .schema.instructions import schema_instructions
-from .schema.introspection import SchemaInfo, SchemaTarget
-from .schema.named import NamedSchemas, NamedSchemaTargets
-from .schema.options import SchemaOptions
 
-__all__ = ["XStructuredMiddleware"]
+__all__ = ["MiddlewareRequest", "XStructuredMiddleware"]
+
+
+class MiddlewareRequest(_IntegrationRequest[Any]):
+    """Agent parsing, prompting and optional model-based repair settings."""
+
+    @model_validator(mode="after")
+    def _check_repair(self) -> MiddlewareRequest:
+        if self.repair_prompt is not None and self.repair_config is None:
+            raise ValueError("repair_prompt requires repair_config")
+        return self
+
 
 type _Handler = Callable[[ModelRequest[Any]], ModelResponse[Any]]
 type _AsyncHandler = Callable[
@@ -80,28 +88,10 @@ class XStructuredMiddleware(AgentMiddleware[AgentState[Any], Any, Any]):
     pass a Pydantic validation context.
 
     Args:
-        schema: A schema target, a `SchemaInfo`, or named schemas.
-        envelope: Envelope delimiters. Defaults to ``<xstructured>`` / ``</xstructured>``.
-        parser_config: Limits and recovery settings. An envelope is always required.
-        multiple: Expect a JSON array of values.
-        multiple_envelopes: Expect one named envelope per applicable named schema.
-        inject_instructions: Add the instructions to every model call. Disable it
-            to place `instructions` in the agent's own system prompt.
-        repair_config: Ask the agent's model to correct an invalid final answer,
-            within these bounds. Disabled when omitted.
-        schema_options: Pydantic configuration and JSON Schema generation options.
-        renderer: An `InstructionRenderer` for the instructions.
-        extractor: An `OutputTextExtractor` for the final AI message.
-        recovery: A `RecoveryStrategy` choosing the substrings tried as JSON.
-        decoder: A `JsonDecoder` for each candidate.
-        repair_prompt: A `RepairPromptBuilder`; a string prompt becomes a human
-            message, and messages are appended as they are.
-        observer: An `Observer` receiving one observation per final answer.
-        name: The middleware name. Defaults to the class name.
+        request: Parser, prompt injection, observation and repair settings.
 
     Raises:
         ValueError: If *repair_prompt* is given without *repair_config*.
-        TypeError: If an extension point does not subclass its base class.
         SchemaError: If the schema is invalid.
 
     Example:
@@ -110,8 +100,9 @@ class XStructuredMiddleware(AgentMiddleware[AgentState[Any], Any, Any]):
 
         from langchain.agents import create_agent
         from pydantic import BaseModel
-        from xstructured.agents import XStructuredMiddleware
+        from xstructured.agents import MiddlewareRequest, XStructuredMiddleware
         from xstructured.testing import ScriptedChatModel
+        from xstructured.parser.request import ParserRequest
 
 
         class Report(BaseModel):
@@ -124,7 +115,14 @@ class XStructuredMiddleware(AgentMiddleware[AgentState[Any], Any, Any]):
             '{"severity": "high", "summary": "Primary database failed over"}'
             "</xstructured>"
         )
-        agent = create_agent(model, middleware=[XStructuredMiddleware(Report)])
+        agent = create_agent(
+            model,
+            middleware=[
+                XStructuredMiddleware(
+                    MiddlewareRequest(parser=ParserRequest(target=Report))
+                )
+            ],
+        )
 
 
         async def main() -> None:
@@ -139,70 +137,38 @@ class XStructuredMiddleware(AgentMiddleware[AgentState[Any], Any, Any]):
         ```
     """
 
-    def __init__(
-        self,
-        schema: SchemaTarget | SchemaInfo | NamedSchemaTargets | NamedSchemas,
-        *,
-        envelope: EnvelopeSpec | None = None,
-        parser_config: ParserConfig | None = None,
-        multiple: bool = False,
-        multiple_envelopes: bool = False,
-        inject_instructions: bool = True,
-        repair_config: RepairConfig | None = None,
-        schema_options: SchemaOptions | None = None,
-        renderer: InstructionRenderer | None = None,
-        extractor: OutputTextExtractor | None = None,
-        recovery: RecoveryStrategy | None = None,
-        decoder: JsonDecoder | None = None,
-        repair_prompt: RepairPromptBuilder | None = None,
-        observer: Observer | None = None,
-        name: str | None = None,
-    ) -> None:
+    def __init__(self, request: MiddlewareRequest) -> None:
         super().__init__()
-        if repair_prompt is not None and repair_config is None:
-            raise ValueError("repair_prompt requires repair_config")
-        envelope = envelope or EnvelopeSpec()
-        config = parser_config or ParserConfig()
-        if not config.require_envelope:
-            config = config.model_copy(update={"require_envelope": True})
-        self._parser: StructuredParser[Any] = StructuredParser(
-            schema,
-            config=config,
-            envelope=envelope,
-            multiple=multiple,
-            multiple_envelopes=multiple_envelopes,
-            schema_options=schema_options,
-            recovery=recovery,
-            decoder=decoder,
-        )
+        options, envelope = _enveloped_parser_request(request.parser)
+        self._parser: StructuredParser[Any] = StructuredParser(options)
         self._instructions = schema_instructions(
-            self._parser.schema,
-            envelope=envelope,
-            multiple=multiple,
-            multiple_envelopes=multiple_envelopes,
-            renderer=renderer,
+            InstructionRequest(
+                target=self._parser.schema,
+                envelope=envelope,
+                multiple=options.multiple,
+                multiple_envelopes=options.multiple_envelopes,
+                renderer=request.renderer,
+            )
         )
-        self._fingerprint = fingerprint_schema(self._parser.schema)
-        self._inject_instructions = inject_instructions
-        self._repair_config = repair_config or RepairConfig(enabled=False)
+        self._fingerprint = fingerprint_schema(
+            FingerprintRequest(target=self._parser.schema)
+        )
+        self._inject_instructions = request.inject_instructions
+        self._repair_config = request.repair_config or RepairConfig(
+            enabled=False
+        )
         self._repair_prompt = (
             DefaultRepairPrompt()
-            if repair_prompt is None
-            else require_instance(
-                repair_prompt, RepairPromptBuilder, "repair_prompt"
-            )
+            if request.repair_prompt is None
+            else request.repair_prompt
         )
         self._extractor = (
             MessageTextExtractor()
-            if extractor is None
-            else require_instance(extractor, OutputTextExtractor, "extractor")
+            if request.extractor is None
+            else request.extractor
         )
-        self._observer = (
-            None
-            if observer is None
-            else require_instance(observer, Observer, "observer")
-        )
-        self._name = name or type(self).__name__
+        self._observer = request.observer
+        self._name = request.name or type(self).__name__
         self._settings = _Settings(
             parser=self._parser,
             extractor=self._extractor,
@@ -214,8 +180,8 @@ class XStructuredMiddleware(AgentMiddleware[AgentState[Any], Any, Any]):
         self._attributes: Mapping[str, AttributeValue] = {
             "xstructured.name": self._name,
             "xstructured.schema_fingerprint": self._fingerprint,
-            "xstructured.multiple": multiple,
-            "xstructured.multiple_envelopes": multiple_envelopes,
+            "xstructured.multiple": options.multiple,
+            "xstructured.multiple_envelopes": options.multiple_envelopes,
         }
 
     def __repr__(self) -> str:
@@ -407,7 +373,9 @@ class _Answer:
         )
 
     def _parse(self) -> ParseResult[Any]:
-        return self._settings.parser.parse(self._text, context=self._context)
+        return self._settings.parser.parse(
+            ParseRequest(text=self._text, context=self._context)
+        )
 
     def _fail(self, error: ParseError) -> None:
         self._failures.append(str(error))

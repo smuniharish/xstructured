@@ -59,7 +59,7 @@ blocking I/O in them; an observer buffers and flushes in the background.
   `TypeError` when there is none.
 - `chunk_text(chunk) -> str`: the text of one streamed chunk, `""` for chunks
   without response text. Defaults to `text`.
-- `MessageTextExtractor(messages_key=..., nodes=...)` already handles other
+- `MessageTextExtractor(MessageExtractorRequest(...))` already handles other
   state keys and filtering a LangGraph `messages` stream by node; prefer
   configuring it over subclassing.
 

@@ -1,5 +1,7 @@
 # Streaming
 
+::: xstructured.StreamRequest
+
 ::: xstructured.StreamDecoder
 
 ::: xstructured.StreamEvent

@@ -9,14 +9,15 @@ model class, a `TypeAdapter`, or any type annotation Pydantic understands.
 from pydantic import BaseModel
 
 from xstructured import StructuredParser
+from xstructured import ParseRequest, ParserRequest
 
 
 class Answer(BaseModel):
     value: int
 
 
-parser = StructuredParser(Answer)
-result = parser.parse('{"value": 42}')
+parser = StructuredParser(ParserRequest(target=Answer))
+result = parser.parse(ParseRequest(text='{"value": 42}'))
 
 assert result.value == Answer(value=42)
 assert not result.recovered
@@ -39,8 +40,12 @@ The first candidate that decodes as strict JSON **and** validates wins, and
 `ParseResult.recovered` reports whether a candidate other than the text itself was used.
 
 ```python
-fenced = parser.parse('```json\n{"value": 5}\n```')
-chatty = parser.parse('Sure! The answer is {"value": 5}. Anything else?')
+from xstructured import ParseRequest
+
+fenced = parser.parse(ParseRequest(text='```json\n{"value": 5}\n```'))
+chatty = parser.parse(
+    ParseRequest(text='Sure! The answer is {"value": 5}. Anything else?')
+)
 
 assert fenced.value == chatty.value == Answer(value=5)
 assert fenced.recovered and chatty.recovered
@@ -52,9 +57,10 @@ message highlights the most useful one: a schema violation of otherwise valid JS
 
 ```python
 from xstructured import RecoveryError
+from xstructured import ParseRequest
 
 try:
-    parser.parse('Result: {"value": "forty-two"}')
+    parser.parse(ParseRequest(text='Result: {"value": "forty-two"}'))
 except RecoveryError as error:
     print(error)
     print(error.failures)
@@ -86,6 +92,7 @@ therefore accept JSON representations of rich types, such as ISO 8601 dates:
 from datetime import date
 
 from pydantic import ConfigDict
+from xstructured import ParseRequest, ParserRequest
 
 
 class Release(BaseModel):
@@ -95,8 +102,10 @@ class Release(BaseModel):
     shipped: date
 
 
-parser = StructuredParser(Release)
-release = parser.parse('{"version": "2.1", "shipped": "2026-10-04"}')
+parser = StructuredParser(ParserRequest(target=Release))
+release = parser.parse(
+    ParseRequest(text='{"version": "2.1", "shipped": "2026-10-04"}')
+)
 assert release.value.shipped == date(2026, 10, 4)
 ```
 
@@ -108,16 +117,23 @@ payload inside it. By default a missing envelope falls back to parsing the whole
 
 ```python
 from xstructured import EnvelopeSpec, ParseError, ParserConfig
+from xstructured import ParseRequest, ParserRequest
 
-lenient = StructuredParser(Answer, envelope=EnvelopeSpec())
-strict = StructuredParser(Answer, config=ParserConfig(require_envelope=True))
+lenient = StructuredParser(
+    ParserRequest(target=Answer, envelope=EnvelopeSpec())
+)
+strict = StructuredParser(
+    ParserRequest(target=Answer, config=ParserConfig(require_envelope=True))
+)
 
-assert lenient.parse('{"value": 1}').value == Answer(value=1)
-result = strict.parse('Done. <xstructured>{"value": 2}</xstructured>')
+assert lenient.parse(ParseRequest(text='{"value": 1}')).value == Answer(value=1)
+result = strict.parse(
+    ParseRequest(text='Done. <xstructured>{"value": 2}</xstructured>')
+)
 assert result.envelope_spans == ((6, 45),)
 
 try:
-    strict.parse('{"value": 3}')
+    strict.parse(ParseRequest(text='{"value": 3}'))
 except ParseError as error:
     # Prints: No complete <xstructured>...</xstructured> envelope was found
     print(error)

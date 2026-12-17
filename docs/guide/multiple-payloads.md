@@ -39,15 +39,18 @@ def model_replying(text: str) -> ScriptedChatModel:
 `multiple=True` asks for a JSON array and validates every item. `structured` is a list.
 
 ```python
+from xstructured import ParserRequest, RunnableRequest
+
 findings = with_xstructured_output(
-    model_replying(
-        "Two findings.\n<xstructured>["
-        '{"title": "Error spike after release", "severity": "high"},'
-        '{"title": "Rollback restored service", "severity": "low"}'
-        "]</xstructured>"
-    ),
-    Finding,
-    multiple=True,
+    RunnableRequest(
+        runnable=model_replying(
+            "Two findings.\n<xstructured>["
+            '{"title": "Error spike after release", "severity": "high"},'
+            '{"title": "Rollback restored service", "severity": "low"}'
+            "]</xstructured>"
+        ),
+        parser=ParserRequest(target=Finding, multiple=True),
+    )
 )
 
 result = asyncio.run(findings.ainvoke("List the findings."))
@@ -63,17 +66,22 @@ Combine `multiple=True` with [named schemas](schemas.md#named-schemas) for heter
 lists. Each item names its schema:
 
 ```python
+from xstructured import ParserRequest, RunnableRequest
+
 mixed = with_xstructured_output(
-    model_replying(
-        "<xstructured>["
-        '{"schema": "finding", '
-        '"payload": {"title": "Error spike", "severity": "high"}},'
-        '{"schema": "action", '
-        '"payload": {"owner": "platform", "action": "Add a canary"}}'
-        "]</xstructured>"
-    ),
-    {"finding": Finding, "action": Action},
-    multiple=True,
+    RunnableRequest(
+        runnable=model_replying(
+            "<xstructured>["
+            '{"schema": "finding", '
+            '"payload": {"title": "Error spike", "severity": "high"}},'
+            '{"schema": "action", '
+            '"payload": {"owner": "platform", "action": "Add a canary"}}'
+            "]</xstructured>"
+        ),
+        parser=ParserRequest(
+            target={"finding": Finding, "action": Action}, multiple=True
+        ),
+    )
 )
 
 result = asyncio.run(mixed.ainvoke("Review the incident."))
@@ -91,19 +99,25 @@ recovered and validated independently; an unknown, duplicated, or unclosed envel
 error.
 
 ```python
+from xstructured import ParserRequest, RunnableRequest
+
 named = with_xstructured_output(
-    model_replying(
-        "Analysis: the spike started with the release.\n"
-        '<xstructured name="finding">'
-        '{"title": "Release regression", "severity": "high"}'
-        "</xstructured>\n"
-        "Next step:\n"
-        '<xstructured name="action">'
-        '{"owner": "payments", "action": "Roll back"}'
-        "</xstructured>"
-    ),
-    {"finding": Finding, "action": Action},
-    multiple_envelopes=True,
+    RunnableRequest(
+        runnable=model_replying(
+            "Analysis: the spike started with the release.\n"
+            '<xstructured name="finding">'
+            '{"title": "Release regression", "severity": "high"}'
+            "</xstructured>\n"
+            "Next step:\n"
+            '<xstructured name="action">'
+            '{"owner": "payments", "action": "Roll back"}'
+            "</xstructured>"
+        ),
+        parser=ParserRequest(
+            target={"finding": Finding, "action": Action},
+            multiple_envelopes=True,
+        ),
+    )
 )
 
 result = asyncio.run(named.ainvoke("Analyze the incident."))

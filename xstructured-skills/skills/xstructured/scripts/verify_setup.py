@@ -19,6 +19,8 @@ import re
 import sys
 from importlib import metadata
 
+from xstructured import ParseRequest, ParserRequest, RunnableRequest
+
 REQUIRED = {
     "langchain-core": ((1, 7, 6), (2,)),
     "pydantic": ((2, 14, 3), (3,)),
@@ -122,13 +124,15 @@ def status_schema() -> type:
 async def check_parser() -> None:
     from xstructured import EnvelopeSpec, ParseError, StructuredParser
 
-    parser = StructuredParser(status_schema(), envelope=EnvelopeSpec())
-    result = parser.parse(REPLY)
-    fenced = StructuredParser(status_schema()).parse(
-        '```json\n{"status": "ok", "next_step": "none"}\n```'
+    parser = StructuredParser(
+        ParserRequest(target=status_schema(), envelope=EnvelopeSpec())
+    )
+    result = parser.parse(ParseRequest(text=REPLY))
+    fenced = StructuredParser(ParserRequest(target=status_schema())).parse(
+        ParseRequest(text='```json\n{"status": "ok", "next_step": "none"}\n```')
     )
     try:
-        parser.parse("No envelope at all.")
+        parser.parse(ParseRequest(text="No envelope at all."))
     except ParseError:
         rejected = True
     else:
@@ -145,7 +149,10 @@ async def check_wrapper() -> None:
 
     schema = status_schema()
     result = await with_xstructured_output(
-        ScriptedChatModel.of(REPLY), schema
+        RunnableRequest(
+            runnable=ScriptedChatModel.of(REPLY),
+            parser=ParserRequest(target=schema),
+        )
     ).ainvoke("How did the deploy go?")
     report(
         result.structured.status == "healthy"
@@ -155,7 +162,10 @@ async def check_wrapper() -> None:
     kinds = [
         event.kind
         async for event in with_xstructured_output(
-            ScriptedChatModel.of(REPLY), schema
+            RunnableRequest(
+                runnable=ScriptedChatModel.of(REPLY),
+                parser=ParserRequest(target=schema),
+            )
         ).astream("How did the deploy go?")
     ]
     report(
@@ -169,12 +179,16 @@ async def check_wrapper() -> None:
 async def check_agent() -> None:
     from langchain.agents import create_agent
 
-    from xstructured.agents import XStructuredMiddleware
+    from xstructured.agents import MiddlewareRequest, XStructuredMiddleware
     from xstructured.testing import ScriptedChatModel
 
     agent = create_agent(
         ScriptedChatModel.of(REPLY),
-        middleware=[XStructuredMiddleware(status_schema())],
+        middleware=[
+            XStructuredMiddleware(
+                MiddlewareRequest(parser=ParserRequest(target=status_schema()))
+            )
+        ],
     )
     state = await agent.ainvoke({"messages": [("human", "How did it go?")]})
     result = state["structured_response"]

@@ -12,8 +12,12 @@ from tests.support import Answer
 from xstructured import (
     CONTEXT_KEY,
     EnvelopeSpec,
+    FingerprintRequest,
+    InstructionRequest,
+    OutputParserRequest,
     ParseError,
     ParserConfig,
+    ParserRequest,
     XStructuredOutputParser,
     XStructuredResult,
     fingerprint_schema,
@@ -25,25 +29,37 @@ VALID = 'Done. <xstructured>{"value": 1}</xstructured>'
 
 
 def test_format_instructions_and_metadata() -> None:
-    parser = XStructuredOutputParser(Answer)
+    parser = XStructuredOutputParser(
+        OutputParserRequest(parser=ParserRequest(target=Answer))
+    )
 
     assert parser.get_format_instructions() == schema_instructions(
-        Answer, envelope=EnvelopeSpec()
+        InstructionRequest(target=Answer, envelope=EnvelopeSpec())
     )
-    assert parser.schema_fingerprint == fingerprint_schema(parser.parser.schema)
+    assert parser.schema_fingerprint == fingerprint_schema(
+        FingerprintRequest(target=parser.parser.schema)
+    )
     assert parser.OutputType is XStructuredResult
     assert parser._type == "xstructured"
 
 
 def test_an_envelope_is_always_required() -> None:
     parser = XStructuredOutputParser(
-        Answer, parser_config=ParserConfig(require_envelope=False)
+        OutputParserRequest(
+            parser=ParserRequest(
+                target=Answer, config=ParserConfig(require_envelope=False)
+            )
+        )
     )
 
     assert parser.parser.config.require_envelope
     required = ParserConfig(require_envelope=True)
     assert (
-        XStructuredOutputParser(Answer, parser_config=required).parser.config
+        XStructuredOutputParser(
+            OutputParserRequest(
+                parser=ParserRequest(target=Answer, config=required)
+            )
+        ).parser.config
         is required
     )
     with pytest.raises(ParseError):
@@ -51,7 +67,9 @@ def test_an_envelope_is_always_required() -> None:
 
 
 def test_text_is_parsed() -> None:
-    result = XStructuredOutputParser(Answer).parse(VALID)
+    result = XStructuredOutputParser(
+        OutputParserRequest(parser=ParserRequest(target=Answer))
+    ).parse(VALID)
 
     assert result.structured == Answer(value=1)
     assert result.content == "Done. "
@@ -61,24 +79,26 @@ def test_text_is_parsed() -> None:
 def test_chat_generations_keep_their_message() -> None:
     message = AIMessage(content=VALID, id="m-1")
 
-    result = XStructuredOutputParser(Answer).parse_result(
-        [ChatGeneration(message=message)]
-    )
+    result = XStructuredOutputParser(
+        OutputParserRequest(parser=ParserRequest(target=Answer))
+    ).parse_result([ChatGeneration(message=message)])
 
     assert result.raw is message
     assert result.metadata["message_id"] == "m-1"
 
 
 def test_text_generations_keep_their_text() -> None:
-    result = XStructuredOutputParser(Answer).parse_result(
-        [Generation(text=VALID)]
-    )
+    result = XStructuredOutputParser(
+        OutputParserRequest(parser=ParserRequest(target=Answer))
+    ).parse_result([Generation(text=VALID)])
 
     assert result.raw == VALID
 
 
 async def test_async_parsing_matches_sync_parsing() -> None:
-    parser = XStructuredOutputParser(Answer)
+    parser = XStructuredOutputParser(
+        OutputParserRequest(parser=ParserRequest(target=Answer))
+    )
 
     text = await parser.aparse(VALID)
     generation = await parser.aparse_result([Generation(text=VALID)])
@@ -102,7 +122,9 @@ async def test_chains_pass_the_validation_context() -> None:
         return (
             ChatPromptTemplate.from_messages([("human", "{q}")])
             | ScriptedChatModel.of(VALID.replace("1", "5"))
-            | XStructuredOutputParser(Limited)
+            | XStructuredOutputParser(
+                OutputParserRequest(parser=ParserRequest(target=Limited))
+            )
         )
 
     limited: Any = {"configurable": {CONTEXT_KEY: {"limit": 3}}}

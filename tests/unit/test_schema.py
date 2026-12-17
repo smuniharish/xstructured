@@ -7,10 +7,12 @@ from pydantic import BaseModel, Field, TypeAdapter
 
 from tests.support import Answer, Label
 from xstructured import (
+    NamedSchemaRequest,
     NamedSchemas,
     NamedSchemaSpec,
     SchemaError,
     SchemaInfo,
+    SchemaRequest,
     inspect_named_schemas,
     inspect_schema,
 )
@@ -27,7 +29,7 @@ class Ticket(BaseModel):
 
 
 def test_inspect_schema_builds_an_adapter_and_json_schema() -> None:
-    info = inspect_schema(Ticket)
+    info = inspect_schema(SchemaRequest(target=Ticket))
 
     assert info.target is Ticket
     assert info.name == "Ticket"
@@ -39,13 +41,16 @@ def test_inspect_schema_builds_an_adapter_and_json_schema() -> None:
 
 def test_inspect_schema_accepts_adapters_annotations_and_schema_infos() -> None:
     adapter = TypeAdapter(list[int])
-    info = inspect_schema(adapter)
+    info = inspect_schema(SchemaRequest(target=adapter))
 
     assert info.adapter is adapter
-    assert inspect_schema(info) is info
-    assert inspect_schema(int).name == "int"
-    assert inspect_schema(list[int]).name == "list"
-    assert inspect_schema(TypeAdapter(int)).name == "structured output"
+    assert inspect_schema(SchemaRequest(target=info)) is info
+    assert inspect_schema(SchemaRequest(target=int)).name == "int"
+    assert inspect_schema(SchemaRequest(target=list[int])).name == "list"
+    assert (
+        inspect_schema(SchemaRequest(target=TypeAdapter(int))).name
+        == "structured output"
+    )
 
 
 @pytest.mark.parametrize(
@@ -53,17 +58,19 @@ def test_inspect_schema_accepts_adapters_annotations_and_schema_infos() -> None:
 )
 def test_inspect_schema_reports_unsupported_targets(target: object) -> None:
     with pytest.raises(SchemaError, match="Cannot introspect"):
-        inspect_schema(target)
+        inspect_schema(SchemaRequest(target=target))
 
 
 def test_named_schemas_are_resolved_and_immutable() -> None:
-    named = inspect_named_schemas({"ticket": Ticket, "answer": Answer})
+    named = inspect_named_schemas(
+        NamedSchemaRequest(target={"ticket": Ticket, "answer": Answer})
+    )
 
     assert named.names == ("answer", "ticket")
     assert named.resolve("ticket").name == "Ticket"
     assert hash(named) == hash(named)
     with pytest.raises(TypeError):
-        named.schemas["other"] = inspect_schema(Label)  # type: ignore[index]
+        named.schemas["other"] = inspect_schema(SchemaRequest(target=Label))  # type: ignore[index]
     with pytest.raises(
         SchemaError, match="not one of the configured schema names"
     ):
@@ -73,11 +80,13 @@ def test_named_schemas_are_resolved_and_immutable() -> None:
 def test_inspect_named_schemas_reuses_or_respecs_existing_named_schemas() -> (
     None
 ):
-    named = inspect_named_schemas({"answer": Answer})
+    named = inspect_named_schemas(NamedSchemaRequest(target={"answer": Answer}))
     spec = NamedSchemaSpec(schema_key="kind", payload_key="data")
 
-    assert inspect_named_schemas(named) is named
-    respecced = inspect_named_schemas(named, spec=spec)
+    assert inspect_named_schemas(NamedSchemaRequest(target=named)) is named
+    respecced = inspect_named_schemas(
+        NamedSchemaRequest(target=named, spec=spec)
+    )
     assert respecced.spec == spec
     assert respecced.schemas == named.schemas
 
@@ -85,12 +94,12 @@ def test_inspect_named_schemas_reuses_or_respecs_existing_named_schemas() -> (
 @pytest.mark.parametrize("name", ["", "has space", "x" * 65, 3])
 def test_named_schema_names_are_validated(name: object) -> None:
     with pytest.raises(SchemaError, match="Invalid schema name"):
-        NamedSchemas({name: inspect_schema(Answer)})  # type: ignore[dict-item]
+        NamedSchemas({name: inspect_schema(SchemaRequest(target=Answer))})  # type: ignore[dict-item]
 
 
 def test_at_least_one_named_schema_is_required() -> None:
     with pytest.raises(SchemaError, match="At least one"):
-        inspect_named_schemas({})
+        inspect_named_schemas(NamedSchemaRequest(target={}))
 
 
 @pytest.mark.parametrize(
@@ -123,8 +132,8 @@ def test_named_targets_are_told_apart_from_json_schema(
 
 
 def test_resolve_schema_classifies_every_input() -> None:
-    info = inspect_schema(Answer)
-    named = inspect_named_schemas({"a": Answer})
+    info = inspect_schema(SchemaRequest(target=Answer))
+    named = inspect_named_schemas(NamedSchemaRequest(target={"a": Answer}))
 
     assert resolve_schema(info) is info
     assert resolve_schema(named) is named

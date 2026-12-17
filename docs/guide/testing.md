@@ -18,6 +18,7 @@ from pydantic import BaseModel
 
 from xstructured import ParseError, with_xstructured_output
 from xstructured.testing import ScriptedChatModel
+from xstructured import ParserRequest, RunnableRequest
 
 
 class Ticket(BaseModel):
@@ -30,7 +31,9 @@ async def test_routes_billing_questions() -> None:
         "Billing handles refunds. <xstructured>"
         '{"queue": "billing", "urgent": false}</xstructured>'
     )
-    router = with_xstructured_output(model, Ticket)
+    router = with_xstructured_output(
+        RunnableRequest(runnable=model, parser=ParserRequest(target=Ticket))
+    )
 
     result = await router.ainvoke("I was charged twice.")
 
@@ -40,7 +43,9 @@ async def test_routes_billing_questions() -> None:
 
 async def test_reports_the_failing_response() -> None:
     model = ScriptedChatModel.of("I am not sure where this goes.")
-    router = with_xstructured_output(model, Ticket)
+    router = with_xstructured_output(
+        RunnableRequest(runnable=model, parser=ParserRequest(target=Ticket))
+    )
 
     with pytest.raises(ParseError) as caught:
         await router.ainvoke("Hello?")

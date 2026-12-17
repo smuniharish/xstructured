@@ -200,17 +200,3 @@ class Observer(ABC):
         self, operation: str, attributes: Mapping[str, AttributeValue]
     ) -> Observation:
         """Begin observing *operation* (for example ``"invoke"`` or ``"stream"``)."""
-
-
-def require_instance[C](value: object, base: type[C], argument: str) -> C:
-    """Return *value* when it is an instance of *base*.
-
-    Raises:
-        TypeError: If *value* does not subclass *base*.
-    """
-    if not isinstance(value, base):
-        raise TypeError(
-            f"{argument} must be an instance of {base.__name__}, not "
-            f"{type(value).__name__}"
-        )
-    return value

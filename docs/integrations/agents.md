@@ -22,6 +22,8 @@ from pydantic import BaseModel
 
 from xstructured.agents import XStructuredMiddleware
 from xstructured.testing import ScriptedChatModel
+from xstructured.agents import MiddlewareRequest
+from xstructured import ParserRequest
 
 
 class Contact(BaseModel):
@@ -45,7 +47,11 @@ agent = create_agent(
     model,
     tools=[lookup_company],
     system_prompt="You extract contact details.",
-    middleware=[XStructuredMiddleware(Contact)],
+    middleware=[
+        XStructuredMiddleware(
+            MiddlewareRequest(parser=ParserRequest(target=Contact))
+        )
+    ],
 )
 
 
@@ -84,6 +90,8 @@ application.
 
 ```python
 from deepagents import create_deep_agent
+from xstructured.agents import MiddlewareRequest
+from xstructured import ParserRequest
 
 
 class Summary(BaseModel):
@@ -98,7 +106,11 @@ research_agent = create_deep_agent(
         "</xstructured>"
     ),
     system_prompt="You are a careful research assistant.",
-    middleware=[XStructuredMiddleware(Summary)],
+    middleware=[
+        XStructuredMiddleware(
+            MiddlewareRequest(parser=ParserRequest(target=Summary))
+        )
+    ],
 )
 
 
@@ -114,18 +126,18 @@ assert asyncio.run(research()).points == ["retrieve", "ground", "cite"]
 
 ## Options
 
-`XStructuredMiddleware` accepts the same options as
-[`with_xstructured_output`](langchain.md), except the ones that only apply to a
-wrapped Runnable's input:
+`MiddlewareRequest` shares its `ParserRequest` with
+[`with_xstructured_output`](langchain.md). Set the middleware-specific options
+on the outer request:
 
 | Option | Effect |
 | --- | --- |
-| `envelope`, `multiple`, `multiple_envelopes` | Envelope and value shape, as for the wrapper. |
-| `parser_config` | Size limits and recovery. An envelope is always required. |
-| `schema_options` | Pydantic options such as `strict`, `extra`, and `context`. |
+| `parser.envelope`, `parser.multiple`, `parser.multiple_envelopes` | Envelope and value shape, as for the wrapper. |
+| `parser.config` | Size limits and recovery. An envelope is always required. |
+| `parser.schema_options` | Pydantic options such as `strict`, `extra`, and `context`. |
 | `inject_instructions=False` | Leave the system message alone; put `middleware.instructions` in your own `system_prompt`. |
 | `repair_config`, `repair_prompt` | Ask the agent's own model to correct an invalid final answer. |
-| `renderer`, `extractor`, `recovery`, `decoder` | [Extension points](../guide/extension-points.md). |
+| `renderer`, `extractor`, `parser.recovery`, `parser.decoder` | [Extension points](../guide/extension-points.md). |
 | `observer` | One [observation](../guide/observability.md) per final answer. |
 
 ### Repair
@@ -137,6 +149,8 @@ attempt, and `RepairError` is raised when the budget runs out.
 
 ```python
 from xstructured import RepairConfig
+from xstructured.agents import MiddlewareRequest
+from xstructured import ParserRequest
 
 repairing = create_agent(
     ScriptedChatModel.of(
@@ -147,7 +161,10 @@ repairing = create_agent(
     ),
     middleware=[
         XStructuredMiddleware(
-            Contact, repair_config=RepairConfig(max_attempts=1)
+            MiddlewareRequest(
+                parser=ParserRequest(target=Contact),
+                repair_config=RepairConfig(max_attempts=1),
+            )
         )
     ],
 )

@@ -7,7 +7,13 @@ from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableLambda
 
 from tests.support import Answer, RunLog
-from xstructured import StreamEvent, XStructuredResult, with_xstructured_output
+from xstructured import (
+    ParserRequest,
+    RunnableRequest,
+    StreamEvent,
+    XStructuredResult,
+    with_xstructured_output,
+)
 
 ENVELOPED = 'Hi <xstructured>{"value": 4}</xstructured>'
 
@@ -22,7 +28,11 @@ def fix(_: object) -> str:
 
 def test_invoke_creates_a_parent_run_for_the_wrapper() -> None:
     log = RunLog()
-    wrapper = with_xstructured_output(RunnableLambda(answer), Answer)
+    wrapper = with_xstructured_output(
+        RunnableRequest(
+            runnable=RunnableLambda(answer), parser=ParserRequest(target=Answer)
+        )
+    )
 
     result = wrapper.invoke(
         "q", config={"callbacks": [log], "run_name": "extract"}
@@ -37,7 +47,11 @@ def test_invoke_creates_a_parent_run_for_the_wrapper() -> None:
 
 async def test_ainvoke_creates_a_parent_run_for_the_wrapper() -> None:
     log = RunLog()
-    wrapper = with_xstructured_output(RunnableLambda(answer), Answer)
+    wrapper = with_xstructured_output(
+        RunnableRequest(
+            runnable=RunnableLambda(answer), parser=ParserRequest(target=Answer)
+        )
+    )
 
     await wrapper.ainvoke("q", config={"callbacks": [log]})
 
@@ -49,7 +63,11 @@ async def test_ainvoke_creates_a_parent_run_for_the_wrapper() -> None:
 
 def test_stream_creates_a_parent_run_for_the_wrapper() -> None:
     log = RunLog()
-    wrapper = with_xstructured_output(RunnableLambda(answer), Answer)
+    wrapper = with_xstructured_output(
+        RunnableRequest(
+            runnable=RunnableLambda(answer), parser=ParserRequest(target=Answer)
+        )
+    )
 
     events = list(wrapper.stream("q", config={"callbacks": [log]}))
 
@@ -61,7 +79,11 @@ def test_stream_creates_a_parent_run_for_the_wrapper() -> None:
 def test_repair_runs_are_tagged_children_of_the_wrapper() -> None:
     log = RunLog()
     wrapper = with_xstructured_output(
-        RunnableLambda(lambda _: "broken"), Answer, repair=RunnableLambda(fix)
+        RunnableRequest(
+            runnable=RunnableLambda(lambda _: "broken"),
+            parser=ParserRequest(target=Answer),
+            repair=RunnableLambda(fix),
+        )
     )
 
     wrapper.invoke("q", config={"callbacks": [log]})
@@ -77,7 +99,9 @@ async def test_astream_events_include_protocol_events_and_model_tokens() -> (
     None
 ):
     model = GenericFakeChatModel(messages=iter([AIMessage(content=ENVELOPED)]))
-    wrapper = with_xstructured_output(model, Answer)
+    wrapper = with_xstructured_output(
+        RunnableRequest(runnable=model, parser=ParserRequest(target=Answer))
+    )
 
     events = [
         event async for event in wrapper.astream_events("q", version="v2")

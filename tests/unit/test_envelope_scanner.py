@@ -4,6 +4,7 @@ import pytest
 
 from xstructured import (
     EnvelopeScanner,
+    EnvelopeScannerRequest,
     EnvelopeSpec,
     EnvelopeState,
     LimitExceededError,
@@ -12,7 +13,9 @@ from xstructured import (
 
 
 def test_delimiters_split_across_chunks_are_found() -> None:
-    scanner = EnvelopeScanner(EnvelopeSpec("[[", "]]"))
+    scanner = EnvelopeScanner(
+        EnvelopeScannerRequest(spec=EnvelopeSpec("[[", "]]"))
+    )
 
     first = scanner.feed("prefix [")
     second = scanner.feed('[{"ok":')
@@ -97,13 +100,19 @@ def test_payload_and_envelope_limits_are_enforced() -> None:
     with pytest.raises(
         LimitExceededError, match="payload exceeds"
     ) as payload_error:
-        EnvelopeScanner(spec, max_payload_chars=3).feed("<s>1234567")
+        EnvelopeScanner(
+            EnvelopeScannerRequest(spec=spec, max_payload_chars=3)
+        ).feed("<s>1234567")
     with pytest.raises(
         LimitExceededError, match="Envelope exceeds"
     ) as envelope_error:
-        EnvelopeScanner(spec, max_envelope_chars=9).feed("<s>123</s>")
+        EnvelopeScanner(
+            EnvelopeScannerRequest(spec=spec, max_envelope_chars=9)
+        ).feed("<s>123</s>")
     with pytest.raises(LimitExceededError, match="Envelope exceeds"):
-        EnvelopeScanner(spec, max_envelope_chars=9).feed("<s>1234567")
+        EnvelopeScanner(
+            EnvelopeScannerRequest(spec=spec, max_envelope_chars=9)
+        ).feed("<s>1234567")
 
     assert payload_error.value.limit == "max_payload_chars"
     assert payload_error.value.maximum == 3
@@ -113,15 +122,19 @@ def test_payload_and_envelope_limits_are_enforced() -> None:
 
 def test_payload_at_the_exact_limit_is_accepted() -> None:
     scanner = EnvelopeScanner(
-        EnvelopeSpec("<s>", "</s>"), max_payload_chars=3, max_envelope_chars=10
+        EnvelopeScannerRequest(
+            spec=EnvelopeSpec("<s>", "</s>"),
+            max_payload_chars=3,
+            max_envelope_chars=10,
+        )
     )
 
     assert scanner.feed("<s>123</s>").payload == "123"
 
 
 def test_limits_must_be_positive() -> None:
-    with pytest.raises(ValueError, match="positive"):
-        EnvelopeScanner(max_payload_chars=0)
+    with pytest.raises(ValueError, match="greater than 0"):
+        EnvelopeScanner(EnvelopeScannerRequest(max_payload_chars=0))  # type: ignore[arg-type]
 
 
 def test_chunks_must_be_strings() -> None:

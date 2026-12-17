@@ -5,14 +5,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from pydantic import ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, InstanceOf
 from pydantic.json_schema import (
     DEFAULT_REF_TEMPLATE,
     GenerateJsonSchema,
     JsonSchemaMode,
 )
 
-__all__ = ["SchemaOptions"]
+__all__ = ["SchemaOptions", "SchemaRequest"]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -53,3 +53,14 @@ class SchemaOptions:
     union_format: Literal["any_of", "primitive_type_array"] = "any_of"
     schema_generator: type[GenerateJsonSchema] = GenerateJsonSchema
     json_schema_mode: JsonSchemaMode = "validation"
+
+
+class SchemaRequest(BaseModel):
+    """A Pydantic schema target and options for resolving it."""
+
+    model_config = ConfigDict(
+        strict=True, frozen=True, extra="forbid", arbitrary_types_allowed=True
+    )
+
+    target: Any = Field(repr=False)
+    options: InstanceOf[SchemaOptions] | None = None

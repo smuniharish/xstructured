@@ -11,7 +11,9 @@ from xstructured import (
     LimitExceededError,
     ParseError,
     ParserConfig,
+    ParseRequest,
     ParseResult,
+    ParserRequest,
     RecoveryError,
     StructuredParser,
 )
@@ -23,8 +25,12 @@ def named(
     text: str, config: ParserConfig | None = None
 ) -> ParseResult[dict[str, Any]]:
     return StructuredParser(
-        SCHEMAS, multiple_envelopes=True, config=config
-    ).parse(text)
+        ParserRequest(
+            target=SCHEMAS,
+            multiple_envelopes=True,
+            config=config or ParserConfig(),
+        )
+    ).parse(ParseRequest(text=text))
 
 
 def test_named_envelopes_map_to_their_schemas() -> None:
@@ -34,7 +40,9 @@ def test_named_envelopes_map_to_their_schemas() -> None:
         "Action:\n"
         '<xstructured name="label">{"name": "ship"}</xstructured>'
     )
-    result = StructuredParser(SCHEMAS, multiple_envelopes=True).parse(text)
+    result = StructuredParser(
+        ParserRequest(target=SCHEMAS, multiple_envelopes=True)
+    ).parse(ParseRequest(text=text))
 
     assert result.value == {
         "answer": Answer(value=1),
@@ -53,12 +61,16 @@ def test_named_envelopes_map_to_their_schemas() -> None:
 
 def test_custom_tag_style_envelopes_are_honored() -> None:
     parser = StructuredParser(
-        SCHEMAS, multiple_envelopes=True, envelope=EnvelopeSpec("<r>", "</r>")
+        ParserRequest(
+            target=SCHEMAS,
+            multiple_envelopes=True,
+            envelope=EnvelopeSpec("<r>", "</r>"),
+        )
     )
 
-    assert parser.parse('<r name="answer">{"value": 2}</r>').value == {
-        "answer": Answer(value=2)
-    }
+    assert parser.parse(
+        ParseRequest(text='<r name="answer">{"value": 2}</r>')
+    ).value == {"answer": Answer(value=2)}
 
 
 def test_closing_tag_inside_a_json_string_does_not_truncate() -> None:
@@ -130,11 +142,15 @@ def test_named_envelope_limits_are_enforced() -> None:
 
 def test_named_envelopes_cannot_use_parse_payload() -> None:
     with pytest.raises(ValueError, match="named envelopes"):
-        StructuredParser(SCHEMAS, multiple_envelopes=True).parse_payload("{}")
+        StructuredParser(
+            ParserRequest(target=SCHEMAS, multiple_envelopes=True)
+        ).parse_payload(ParseRequest(text="{}"))
 
 
 def test_strip_envelopes_removes_named_envelopes() -> None:
-    parser = StructuredParser(SCHEMAS, multiple_envelopes=True)
+    parser = StructuredParser(
+        ParserRequest(target=SCHEMAS, multiple_envelopes=True)
+    )
 
     assert (
         parser.strip_envelopes(

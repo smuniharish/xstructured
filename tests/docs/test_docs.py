@@ -42,13 +42,12 @@ RUN_MARKER = "<!-- docs-test: run -->"
 CODE_WIDTH = 80
 WRAPPED_LANGUAGES = frozenset({"text"})
 # Diagrams are rendered at twice their display size and shown at 1x, so their text
-# matches the page. The content column (with the image padding) fits 656 pixels.
+# matches the page. CSS constrains the displayed image on narrower viewports.
 DIAGRAMS = ROOT / "docs" / "assets" / "diagrams"
 DIAGRAM_IMAGE = re.compile(
     r"!\[[^\]]+\]\((?:\.\./)*assets/diagrams/(?P<name>[\w-]+)\.png\)"
     r'\{ \.diagram width="(?P<width>\d+)" \}'
 )
-MAX_DIAGRAM_WIDTH = 656
 CALLABLES: dict[str, Callable[..., Any]] = {
     name: getattr(xstructured, name)
     for name in (
@@ -287,8 +286,17 @@ def test_diagrams_are_shown_at_their_rendered_size() -> None:
             width = int(image["width"])
             rendered = png_width(DIAGRAMS / f"{image['name']}.png")
             assert abs(width * 2 - rendered) <= 1, where
-            assert width <= MAX_DIAGRAM_WIDTH, where
             shown.add(image["name"])
 
     sources = ROOT.joinpath("diagrams").glob("*.mmd")
     assert shown == {source.stem for source in sources}
+
+
+def test_diagrams_shrink_to_fit_the_content_column() -> None:
+    css = (ROOT / "docs" / "stylesheets" / "extra.css").read_text(
+        encoding="utf-8"
+    )
+    style = re.search(r"\.md-typeset img\.diagram\s*\{([^}]+)\}", css)
+    assert style is not None
+    assert "max-width: calc(100% - 1.5rem)" in style[1]
+    assert "height: auto" in style[1]

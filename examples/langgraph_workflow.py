@@ -17,7 +17,7 @@ from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel
 
 from _shared import banner, chat_model
-from xstructured import with_xstructured_output
+from xstructured import ParserRequest, RunnableRequest, with_xstructured_output
 
 SCRIPTED_REPLY = (
     "This is a customer-facing outage in one region.\n"
@@ -64,7 +64,9 @@ def open_ticket(state: WorkflowState) -> dict[str, str]:
 
 async def main() -> None:
     async with chat_model(SCRIPTED_REPLY) as model:
-        triage = with_xstructured_output(model, Triage)
+        triage = with_xstructured_output(
+            RunnableRequest(runnable=model, parser=ParserRequest(target=Triage))
+        )
 
         async def triage_request(state: WorkflowState) -> dict[str, Triage]:
             result = await triage.ainvoke([HumanMessage(state.request)])

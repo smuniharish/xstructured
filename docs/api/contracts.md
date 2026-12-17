@@ -21,6 +21,8 @@ implementation. See [Extension points](../guide/extension-points.md).
 
 ::: xstructured.MessageTextExtractor
 
+::: xstructured.MessageExtractorRequest
+
 ## Recovery and decoding
 
 ::: xstructured.RecoveryStrategy

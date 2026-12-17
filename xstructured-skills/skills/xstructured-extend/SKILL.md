@@ -38,7 +38,7 @@ Before writing a subclass, check whether configuration already does it:
 | Different delimiters | `envelope=EnvelopeSpec(...)` |
 | Fewer recovery candidates or none | `ParserConfig(recovery=RecoveryConfig(...))` |
 | Strict or forbidding validation, a validation context | `schema_options=SchemaOptions(...)` |
-| Another state key, or only some LangGraph nodes | `MessageTextExtractor(messages_key=..., nodes=...)` |
+| Another state key, or only some LangGraph nodes | `MessageTextExtractor(MessageExtractorRequest(...))` |
 | Instructions in your own prompt | `inject_instructions=False` and `.instructions` |
 | OpenTelemetry spans | `xstructured.otel.OpenTelemetryObserver` |
 
@@ -54,7 +54,7 @@ Before writing a subclass, check whether configuration already does it:
    from the project root. Fix the first broken promise and rerun until all
    hold. Read [references/extension-points.md](references/extension-points.md)
    when a promise is unclear.
-4. Pass it in: `with_xstructured_output(model, Schema, decoder=...)`, and
+4. Pass it in: `ParserRequest(target=Schema, decoder=...)`, and
    add an end-to-end test with `ScriptedChatModel` replaying a reply the
    default rejects.
 

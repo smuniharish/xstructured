@@ -15,6 +15,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from xstructured import inspect_schema
+from xstructured import SchemaRequest
 
 
 class Ticket(BaseModel):
@@ -24,7 +25,7 @@ class Ticket(BaseModel):
     priority: Literal["low", "high"]
 
 
-info = inspect_schema(Ticket)
+info = inspect_schema(SchemaRequest(target=Ticket))
 assert info.name == "Ticket"
 assert info.json_schema["properties"]["priority"]["enum"] == ["low", "high"]
 ```
@@ -36,8 +37,13 @@ produce. With an envelope, it shows the literal delimiters to use:
 
 ```python
 from xstructured import EnvelopeSpec, schema_instructions
+from xstructured import InstructionRequest
 
-print(schema_instructions(Ticket, envelope=EnvelopeSpec()))
+print(
+    schema_instructions(
+        InstructionRequest(target=Ticket, envelope=EnvelopeSpec())
+    )
+)
 ```
 
 ````text
@@ -86,6 +92,7 @@ The model then answers with `{"schema": "<name>", "payload": <value>}` and
 
 ```python
 from xstructured import StructuredParser
+from xstructured import ParseRequest, ParserRequest
 
 
 class Refund(BaseModel):
@@ -93,9 +100,16 @@ class Refund(BaseModel):
     amount: float
 
 
-parser = StructuredParser({"ticket": Ticket, "refund": Refund})
+parser = StructuredParser(
+    ParserRequest(target={"ticket": Ticket, "refund": Refund})
+)
 result = parser.parse(
-    '{"schema": "refund", "payload": {"order_id": "A-17", "amount": 25.0}}'
+    ParseRequest(
+        text=(
+            '{"schema": "refund", "payload": '
+            '{"order_id": "A-17", "amount": 25.0}}'
+        )
+    )
 )
 
 assert result.value == Refund(order_id="A-17", amount=25.0)
@@ -107,13 +121,22 @@ resolves a reusable `NamedSchemas` value:
 
 ```python
 from xstructured import NamedSchemaSpec, inspect_named_schemas
+from xstructured import ParseRequest, ParserRequest
+from xstructured import NamedSchemaRequest
 
 named = inspect_named_schemas(
-    {"ticket": Ticket, "refund": Refund},
-    spec=NamedSchemaSpec(schema_key="kind", payload_key="data"),
+    NamedSchemaRequest(
+        target={"ticket": Ticket, "refund": Refund},
+        spec=NamedSchemaSpec(schema_key="kind", payload_key="data"),
+    )
 )
-result = StructuredParser(named).parse(
-    '{"kind": "ticket", "data": {"title": "Login fails", "priority": "high"}}'
+result = StructuredParser(ParserRequest(target=named)).parse(
+    ParseRequest(
+        text=(
+            '{"kind": "ticket", "data": '
+            '{"title": "Login fails", "priority": "high"}}'
+        )
+    )
 )
 assert result.schema_name == "ticket"
 ```
@@ -128,6 +151,7 @@ detection.
 
 ```python
 from xstructured import fingerprint_schema
+from xstructured import FingerprintRequest
 
 
 class TicketV2(BaseModel):
@@ -142,8 +166,12 @@ class TicketV3(BaseModel):
     priority: Literal["low", "medium", "high"]
 
 
-assert fingerprint_schema(Ticket) == fingerprint_schema(TicketV2)
-assert fingerprint_schema(Ticket) != fingerprint_schema(TicketV3)
+assert fingerprint_schema(
+    FingerprintRequest(target=Ticket)
+) == fingerprint_schema(FingerprintRequest(target=TicketV2))
+assert fingerprint_schema(
+    FingerprintRequest(target=Ticket)
+) != fingerprint_schema(FingerprintRequest(target=TicketV3))
 ```
 
 `fingerprint_schema` and `schema_instructions` also accept raw JSON Schema documents and

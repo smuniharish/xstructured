@@ -97,7 +97,7 @@ node scripts/render-diagrams.mjs --check
 
 Commit a changed diagram source together with its rendered image and the
 updated `docs/assets/diagrams/manifest.json`, and embed it at half the PNG's
-width (at most 656 pixels) so its text matches the page.
+width so its text matches the page. The stylesheet scales it down if needed.
 
 ## Pull requests
 

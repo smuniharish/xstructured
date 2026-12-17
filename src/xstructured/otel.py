@@ -28,7 +28,7 @@ class OpenTelemetryObserver(Observer):
 
     Span attributes are sizes, counts, flags, and names, prefixed with
     ``xstructured.``; prompts and responses are never recorded. A failed call
-    records the exception and sets the span status to error. A cancelled call
+    records the exception type and sets the span status to error. A cancelled call
     sets ``xstructured.cancelled`` and leaves the status unset.
 
     Args:
@@ -75,7 +75,8 @@ class _SpanObservation(Observation):
         if isinstance(error, _CANCELLATIONS):
             self._span.set_attribute("xstructured.cancelled", True)  # noqa: FBT003
         else:
-            self._span.record_exception(error)
-            self._span.set_attribute("error.type", type(error).__qualname__)
-            self._span.set_status(Status(StatusCode.ERROR, str(error)))
+            kind = type(error).__qualname__
+            self._span.add_event("exception", {"exception.type": kind})
+            self._span.set_attribute("error.type", kind)
+            self._span.set_status(Status(StatusCode.ERROR))
         self._span.end()

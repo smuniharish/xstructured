@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any, override
 
 from langchain_core.messages import (
@@ -14,12 +14,14 @@ from langchain_core.messages import (
     message_chunk_to_message,
 )
 from langchain_core.prompt_values import ChatPromptValue, PromptValue
+from pydantic import BaseModel, ConfigDict
 
 from xstructured.contracts import InstructionInjector, OutputTextExtractor
 
 __all__ = [
     "INSTRUCTIONS_MESSAGE_ID",
     "ChunkAccumulator",
+    "MessageExtractorRequest",
     "MessageInstructionInjector",
     "MessageTextExtractor",
     "with_system_instructions",
@@ -105,6 +107,15 @@ class MessageInstructionInjector(InstructionInjector):
         )
 
 
+class MessageExtractorRequest(BaseModel):
+    """State key and optional LangGraph node filter for extracting text."""
+
+    model_config = ConfigDict(strict=True, frozen=True, extra="forbid")
+
+    messages_key: str = "messages"
+    nodes: tuple[str, ...] | None = None
+
+
 class MessageTextExtractor(OutputTextExtractor):
     """Read response text from strings, messages, and LangGraph outputs.
 
@@ -114,18 +125,13 @@ class MessageTextExtractor(OutputTextExtractor):
     their text, and every other message yields ``""``.
 
     Args:
-        messages_key: The state key holding the messages.
-        nodes: When set, only stream chunks from these LangGraph nodes count.
+        request: State key and optional filter for LangGraph stream chunks.
     """
 
-    def __init__(
-        self,
-        *,
-        messages_key: str = "messages",
-        nodes: Iterable[str] | None = None,
-    ) -> None:
-        self.messages_key = messages_key
-        self.nodes = None if nodes is None else frozenset(nodes)
+    def __init__(self, request: MessageExtractorRequest | None = None) -> None:
+        options = request if request is not None else MessageExtractorRequest()
+        self.messages_key = options.messages_key
+        self.nodes = None if options.nodes is None else frozenset(options.nodes)
 
     def __repr__(self) -> str:
         nodes = None if self.nodes is None else sorted(self.nodes)

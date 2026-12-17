@@ -18,6 +18,7 @@ into `result.content`.
 from pydantic import BaseModel
 
 from xstructured import StreamEventKind, with_xstructured_output
+from xstructured import ParserRequest, RunnableRequest
 
 
 class Status(BaseModel):
@@ -26,7 +27,9 @@ class Status(BaseModel):
 
 
 async def render(model, question: str) -> Status:
-    wrapper = with_xstructured_output(model, Status)
+    wrapper = with_xstructured_output(
+        RunnableRequest(runnable=model, parser=ParserRequest(target=Status))
+    )
     async for event in wrapper.astream(question):
         if event.kind is StreamEventKind.TEXT_DELTA:
             print(event.text, end="", flush=True)
@@ -64,8 +67,16 @@ provider SDK or a WebSocket:
 
 ```python
 from xstructured import EnvelopeSpec, StreamDecoder, StructuredParser
+from xstructured import ParserRequest
+from xstructured import StreamRequest
 
-decoder = StreamDecoder(StructuredParser(Status, envelope=EnvelopeSpec()))
+decoder = StreamDecoder(
+    StreamRequest(
+        parser=StructuredParser(
+            ParserRequest(target=Status, envelope=EnvelopeSpec())
+        )
+    )
+)
 events = []
 for chunk in [
     "All good. <xstruc",

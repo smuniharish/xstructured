@@ -44,6 +44,7 @@ from xstructured import (
     with_xstructured_output,
 )
 from xstructured.testing import ScriptedChatModel
+from xstructured import ParserRequest, RunnableRequest
 
 
 class Ticket(BaseModel):
@@ -72,7 +73,13 @@ class HouseStyle(DefaultInstructionRenderer):
 model = ScriptedChatModel.of(
     'Routed. <xstructured>{"queue": "billing", "urgent": false}</xstructured>'
 )
-router = with_xstructured_output(model, Ticket, renderer=HouseStyle())
+router = with_xstructured_output(
+    RunnableRequest(
+        runnable=model,
+        parser=ParserRequest(target=Ticket),
+        renderer=HouseStyle(),
+    )
+)
 assert router.instructions.endswith("British English.")
 result = asyncio.run(router.ainvoke("I was charged twice."))
 assert result.structured == Ticket(queue="billing", urgent=False)
@@ -96,6 +103,7 @@ from xstructured import (
     RecoveryStrategy,
     StrictJsonDecoder,
 )
+from xstructured import ParseRequest, ParserRequest
 
 
 class PythonLiteralDecoder(JsonDecoder):
@@ -124,9 +132,13 @@ class LastLineFirst(RecoveryStrategy):
 
 
 lenient = StructuredParser(
-    Ticket, decoder=PythonLiteralDecoder(), recovery=LastLineFirst()
+    ParserRequest(
+        target=Ticket, decoder=PythonLiteralDecoder(), recovery=LastLineFirst()
+    )
 )
-parsed = lenient.parse("Routing now.\n{'queue': 'billing', 'urgent': True}")
+parsed = lenient.parse(
+    ParseRequest(text="Routing now.\n{'queue': 'billing', 'urgent': True}")
+)
 assert parsed.value == Ticket(queue="billing", urgent=True)
 assert json.loads(parsed.json_text) == {"queue": "billing", "urgent": True}
 ```
@@ -149,6 +161,7 @@ that takes and returns dictionaries be wrapped:
 from langchain_core.runnables import RunnableLambda
 
 from xstructured import InstructionInjector, OutputTextExtractor
+from xstructured import ParserRequest, RunnableRequest
 
 
 class QuestionInjector(InstructionInjector):
@@ -174,10 +187,12 @@ def service(payload: dict[str, str]) -> dict[str, str]:
 
 
 wrapped = with_xstructured_output(
-    RunnableLambda(service),
-    Ticket,
-    injector=QuestionInjector(),
-    extractor=AnswerExtractor(),
+    RunnableRequest(
+        runnable=RunnableLambda(service),
+        parser=ParserRequest(target=Ticket),
+        injector=QuestionInjector(),
+        extractor=AnswerExtractor(),
+    )
 )
 answer = asyncio.run(wrapped.ainvoke({"question": "Buy 500 seats?"}))
 assert answer.structured.queue == "sales"

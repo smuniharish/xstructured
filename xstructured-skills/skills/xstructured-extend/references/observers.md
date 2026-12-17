@@ -43,8 +43,8 @@ from xstructured import with_xstructured_output
 from xstructured.agents import XStructuredMiddleware
 
 observer = MetricsObserver()
-# with_xstructured_output(model, Schema, observer=observer)
-# XStructuredMiddleware(Schema, observer=observer)
+# Set observer= on a RunnableRequest.
+# Set observer= on a MiddlewareRequest.
 ```
 
 One observer instance can serve every wrapper and middleware in the process.

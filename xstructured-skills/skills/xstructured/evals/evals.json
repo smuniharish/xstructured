@@ -18,7 +18,7 @@
     {
       "id": 2,
       "prompt": "We build a LangChain agent with create_agent and two tools. We want the agent to keep chatting normally but also hand back a validated Booking object at the end, and if the model gets the JSON wrong once it should get one chance to fix it.",
-      "expected_output": "Adds XStructuredMiddleware(Booking, repair_config=RepairConfig(max_attempts=1)) from xstructured.agents to the agent's middleware, keeps the tools, and reads state['structured_response'].structured after awaiting agent.ainvoke.",
+      "expected_output": "Adds XStructuredMiddleware(MiddlewareRequest(parser=ParserRequest(target=Booking), repair_config=RepairConfig(max_attempts=1))) from xstructured.agents to the agent's middleware, keeps the tools, and reads state['structured_response'].structured after awaiting agent.ainvoke.",
       "files": [],
       "assertions": [
         "XStructuredMiddleware is imported from xstructured.agents and passed in middleware=[...]",

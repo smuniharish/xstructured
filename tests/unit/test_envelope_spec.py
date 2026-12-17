@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from xstructured import EnvelopeError, EnvelopeSpec
+from xstructured import EnvelopeError, EnvelopeSpec, EnvelopeWrapRequest
 
 
 @pytest.mark.parametrize(
@@ -23,7 +23,10 @@ def test_invalid_delimiters_are_rejected(
 
 
 def test_wrap_surrounds_a_payload() -> None:
-    assert EnvelopeSpec("[[", "]]").wrap("{}") == "[[{}]]"
+    assert (
+        EnvelopeSpec("[[", "]]").wrap(EnvelopeWrapRequest(payload="{}"))
+        == "[[{}]]"
+    )
 
 
 @pytest.mark.parametrize(
@@ -48,7 +51,8 @@ def test_named_delimiters_are_derived_from_the_opening_tag() -> None:
     assert spec.named_prefix == '<result name="'
     assert spec.named_start("finding") == '<result name="finding">'
     assert (
-        spec.wrap("{}", name="finding") == '<result name="finding">{}</result>'
+        spec.wrap(EnvelopeWrapRequest(payload="{}", name="finding"))
+        == '<result name="finding">{}</result>'
     )
 
 

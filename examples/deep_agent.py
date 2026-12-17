@@ -15,7 +15,8 @@ from deepagents import create_deep_agent
 from pydantic import BaseModel, Field
 
 from _shared import banner, chat_model
-from xstructured.agents import XStructuredMiddleware
+from xstructured import ParserRequest
+from xstructured.agents import MiddlewareRequest, XStructuredMiddleware
 
 SCRIPTED_REPLY = (
     "Here is a concise summary of retrieval-augmented generation (RAG).\n"
@@ -48,7 +49,13 @@ async def main() -> None:
         agent = create_deep_agent(
             model=model,
             system_prompt="You are a careful research assistant.",
-            middleware=[XStructuredMiddleware(ResearchSummary)],
+            middleware=[
+                XStructuredMiddleware(
+                    MiddlewareRequest(
+                        parser=ParserRequest(target=ResearchSummary)
+                    )
+                )
+            ],
         )
         state = await agent.ainvoke({"messages": [("human", QUESTION)]})
 

@@ -11,7 +11,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from _shared import banner, chat_model
-from xstructured import with_xstructured_output
+from xstructured import ParserRequest, RunnableRequest, with_xstructured_output
 
 SCRIPTED_REPLY = (
     "Analysis: the error spike started with the 09:10 release.\n"
@@ -43,9 +43,16 @@ class Recommendation(BaseModel):
 async def main() -> None:
     async with chat_model(SCRIPTED_REPLY) as model:
         chain = with_xstructured_output(
-            model,
-            {"finding": Finding, "recommendation": Recommendation},
-            multiple_envelopes=True,
+            RunnableRequest(
+                runnable=model,
+                parser=ParserRequest(
+                    target={
+                        "finding": Finding,
+                        "recommendation": Recommendation,
+                    },
+                    multiple_envelopes=True,
+                ),
+            )
         )
         result = await chain.ainvoke(
             "Incident report: release 2026.09.18 went out at 09:10 UTC. From "

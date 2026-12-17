@@ -26,6 +26,8 @@ from langchain_core.runnables import RunnableLambda
 from pydantic import BaseModel
 
 from xstructured import fingerprint_schema, with_xstructured_output
+from xstructured import ParserRequest, RunnableRequest
+from xstructured import FingerprintRequest
 
 
 class Answer(BaseModel):
@@ -35,12 +37,23 @@ class Answer(BaseModel):
 message = AIMessage(
     content='Forty-two. <xstructured>{"value": 42}</xstructured>',
     id="msg-1",
-    usage_metadata={"input_tokens": 20, "output_tokens": 9, "total_tokens": 29},
+    usage_metadata={
+        "input_tokens": 20,
+        "output_tokens": 9,
+        "total_tokens": 29,
+    },
 )
-wrapper = with_xstructured_output(RunnableLambda(lambda _: message), Answer)
+wrapper = with_xstructured_output(
+    RunnableRequest(
+        runnable=RunnableLambda(lambda _: message),
+        parser=ParserRequest(target=Answer),
+    )
+)
 result = asyncio.run(wrapper.ainvoke("q"))
 
-assert result.metadata["schema_fingerprint"] == fingerprint_schema(Answer)
+assert result.metadata["schema_fingerprint"] == fingerprint_schema(
+    FingerprintRequest(target=Answer)
+)
 assert result.metadata["envelope_count"] == 1
 assert result.metadata["usage_metadata"]["total_tokens"] == 29
 ```
@@ -54,6 +67,7 @@ child runs tagged `xstructured:repair`.
 
 ```python
 from langchain_core.callbacks import BaseCallbackHandler
+from xstructured import ParserRequest, RunnableRequest
 
 
 class Recorder(BaseCallbackHandler):
@@ -72,7 +86,12 @@ def answer(_: str) -> AIMessage:
 
 recorder = Recorder()
 asyncio.run(
-    with_xstructured_output(RunnableLambda(answer), Answer).ainvoke(
+    with_xstructured_output(
+        RunnableRequest(
+            runnable=RunnableLambda(answer),
+            parser=ParserRequest(target=Answer),
+        )
+    ).ainvoke(
         "q", config={"callbacks": [recorder], "run_name": "extract_answer"}
     )
 )
@@ -94,6 +113,7 @@ sizes, counts, flags, and names, never prompt or response text.
 from collections.abc import Mapping
 
 from xstructured import AttributeValue, Observation, Observer
+from xstructured import ParserRequest, RunnableRequest
 
 
 class Metrics(Observation):
@@ -121,7 +141,11 @@ class MetricsObserver(Observer):
 
 observer = MetricsObserver()
 observed = with_xstructured_output(
-    RunnableLambda(answer), Answer, observer=observer
+    RunnableRequest(
+        runnable=RunnableLambda(answer),
+        parser=ParserRequest(target=Answer),
+        observer=observer,
+    )
 )
 asyncio.run(observed.ainvoke("q"))
 assert observer.log == [f"invoke ok {len(message.content)}"]

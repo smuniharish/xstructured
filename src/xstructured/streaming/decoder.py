@@ -4,20 +4,35 @@ from __future__ import annotations
 
 from typing import Any
 
+from pydantic import BaseModel, ConfigDict, Field
+
 from xstructured.core.errors import LimitExceededError, ParseError
 from xstructured.core.result import ParseResult
 from xstructured.envelope.scanner import (
     EnvelopeScanner,
+    EnvelopeScannerRequest,
     EnvelopeState,
     ScanEvent,
 )
 from xstructured.envelope.spec import EnvelopeSpec
 from xstructured.parser.parser import StructuredParser
+from xstructured.parser.request import ParseRequest
 from xstructured.schema.introspection import UNSET
 
 from .events import StreamEvent, StreamEventKind
 
-__all__ = ["StreamDecoder"]
+__all__ = ["StreamDecoder", "StreamRequest"]
+
+
+class StreamRequest[T](BaseModel):
+    """Parser and per-stream validation context."""
+
+    model_config = ConfigDict(
+        strict=True, frozen=True, extra="forbid", arbitrary_types_allowed=True
+    )
+
+    parser: StructuredParser[T]
+    context: Any = Field(default=UNSET, repr=False)
 
 
 class StreamDecoder[T]:
@@ -29,8 +44,7 @@ class StreamDecoder[T]:
     complete envelope; the parser's envelope (or the default one) is used.
 
     Args:
-        parser: Parser providing the schema, limits, recovery settings, and envelope.
-        context: Pydantic validation context for the payload of this stream.
+        request: Parser and optional per-stream validation context.
 
     Raises:
         ValueError: If the parser expects named envelopes, which cannot be streamed.
@@ -39,13 +53,17 @@ class StreamDecoder[T]:
         ```python
         from pydantic import BaseModel
         from xstructured import StreamDecoder, StructuredParser
+        from xstructured.parser.request import ParserRequest
+        from xstructured import StreamRequest
 
 
         class Answer(BaseModel):
             value: int
 
 
-        decoder = StreamDecoder(StructuredParser(Answer))
+        decoder = StreamDecoder(
+            StreamRequest(parser=StructuredParser(ParserRequest(target=Answer)))
+        )
         chunks = ["Hi <xstruc", 'tured>{"value": 4', "2}</xstructured> bye"]
         events = []
         for chunk in chunks:
@@ -55,18 +73,19 @@ class StreamDecoder[T]:
         ```
     """
 
-    def __init__(
-        self, parser: StructuredParser[T], *, context: Any = UNSET
-    ) -> None:
+    def __init__(self, request: StreamRequest[T]) -> None:
+        parser = request.parser
         if parser.multiple_envelopes:
             raise ValueError("Named envelopes cannot be streamed")
         self._parser = parser
-        self._context = context
+        self._context = request.context
         self._envelope = parser.envelope or EnvelopeSpec()
         self._scanner = EnvelopeScanner(
-            self._envelope,
-            max_envelope_chars=parser.config.max_envelope_chars,
-            max_payload_chars=parser.config.max_payload_chars,
+            EnvelopeScannerRequest(
+                spec=self._envelope,
+                max_envelope_chars=parser.config.max_envelope_chars,
+                max_payload_chars=parser.config.max_payload_chars,
+            )
         )
         self._text_parts: list[str] = []
         self._payload_parts: list[str] = []
@@ -165,7 +184,7 @@ class StreamDecoder[T]:
             )
         if scan.completed and scan.payload is not None:
             self._result = self._parser.parse_payload(
-                scan.payload, context=self._context
+                ParseRequest(text=scan.payload, context=self._context)
             )
             events.append(
                 self._event(

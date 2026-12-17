@@ -27,6 +27,7 @@ from pydantic import BaseModel
 
 from xstructured import RepairConfig, with_xstructured_output
 from xstructured.testing import ScriptedChatModel
+from xstructured import ParserRequest, RunnableRequest
 
 
 class Invoice(BaseModel):
@@ -47,10 +48,12 @@ def repair_model(prompt: str) -> str:
 
 
 wrapper = with_xstructured_output(
-    ScriptedChatModel.of(invalid),
-    Invoice,
-    repair=RunnableLambda(repair_model),
-    repair_config=RepairConfig(max_attempts=2),
+    RunnableRequest(
+        runnable=ScriptedChatModel.of(invalid),
+        parser=ParserRequest(target=Invoice),
+        repair=RunnableLambda(repair_model),
+        repair_config=RepairConfig(max_attempts=2),
+    )
 )
 result = asyncio.run(wrapper.ainvoke("Extract the invoice."))
 
@@ -86,12 +89,15 @@ attempt; the last attempt's parse error is its `__cause__`.
 
 ```python
 from xstructured import RepairError
+from xstructured import ParserRequest, RunnableRequest
 
 stubborn = with_xstructured_output(
-    ScriptedChatModel.of(invalid),
-    Invoice,
-    repair=ScriptedChatModel.of("still not valid", "still not valid"),
-    repair_config=RepairConfig(max_attempts=2),
+    RunnableRequest(
+        runnable=ScriptedChatModel.of(invalid),
+        parser=ParserRequest(target=Invoice),
+        repair=ScriptedChatModel.of("still not valid", "still not valid"),
+        repair_config=RepairConfig(max_attempts=2),
+    )
 )
 try:
     asyncio.run(stubborn.ainvoke("Extract the invoice."))

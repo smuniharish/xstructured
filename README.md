@@ -92,6 +92,10 @@ Optional extras:
 
 ## Quickstart
 
+Configure each entry point with one request object. Reuse a `ParserRequest`
+across integrations, and pass response text to the standalone parser with a
+`ParseRequest`. See the [request migration guide](https://xstructured.readthedocs.io/en/latest/getting-started/request-migration/).
+
 Wrap a chat model, then read the prose and the validated value:
 
 ```python
@@ -101,6 +105,7 @@ from langchain.chat_models import init_chat_model
 from pydantic import BaseModel, Field
 
 from xstructured import with_xstructured_output
+from xstructured import ParserRequest, RunnableRequest
 
 
 class Ticket(BaseModel):
@@ -109,7 +114,12 @@ class Ticket(BaseModel):
     summary: str
 
 
-triage = with_xstructured_output(init_chat_model("openai:gpt-5-mini"), Ticket)
+triage = with_xstructured_output(
+    RunnableRequest(
+        runnable=init_chat_model("openai:gpt-5-mini"),
+        parser=ParserRequest(target=Ticket),
+    )
+)
 
 
 async def main() -> None:
@@ -141,11 +151,17 @@ Give an agent a validated final answer while it keeps its tools:
 from langchain.agents import create_agent
 
 from xstructured.agents import XStructuredMiddleware
+from xstructured.agents import MiddlewareRequest
+from xstructured import ParserRequest
 
 agent = create_agent(
     "openai:gpt-5-mini",
     tools=[lookup_owner],
-    middleware=[XStructuredMiddleware(Ticket)],
+    middleware=[
+        XStructuredMiddleware(
+            MiddlewareRequest(parser=ParserRequest(target=Ticket))
+        )
+    ],
 )
 
 
@@ -158,14 +174,15 @@ Or parse text from any source, without a model:
 
 ```python
 from xstructured import EnvelopeSpec, StructuredParser
+from xstructured import ParseRequest, ParserRequest
 
-parser = StructuredParser(Ticket, envelope=EnvelopeSpec())
+parser = StructuredParser(ParserRequest(target=Ticket, envelope=EnvelopeSpec()))
 reply = (
     "Escalating now. <xstructured>"
     '{"priority": "critical", "team": "payments", "summary": "EU outage"}'
     "</xstructured>"
 )
-print(parser.parse(reply).value)
+print(parser.parse(ParseRequest(text=reply)).value)
 ```
 
 The [quickstart](https://xstructured.readthedocs.io/en/latest/getting-started/quickstart/)
